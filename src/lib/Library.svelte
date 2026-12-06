@@ -3,6 +3,7 @@
   import { app, persist } from './store.svelte';
   import { call, liveUrl, movieUrl, proxyBase, viaProxy, t, type Account, type Kind } from './api';
   import Player from './Player.svelte';
+  import SeriesDetail from './SeriesDetail.svelte';
 
   let { acc, onadd, onremove }: { acc: Account; onadd: () => void; onremove: () => void } = $props();
 
@@ -18,6 +19,7 @@
   let base = $state('');
   let playing = $state<{ title: string; url: string; kind: Kind } | null>(null);
   let menu = $state(false);
+  let openSeries = $state<any | null>(null);
   let sentinel: HTMLElement | undefined = $state();
 
   const cache = new Map<string, { cats: Cat[]; items: any[] }>();
@@ -33,10 +35,10 @@
     if (hit) { cats = hit.cats; items = hit.items; return; }
     loading = true;
     try {
-      const [c, s] = await Promise.all([
-        call(acc, k === 'live' ? 'get_live_categories' : 'get_vod_categories'),
-        call(acc, k === 'live' ? 'get_live_streams' : 'get_vod_streams')
-      ]);
+      const act = { live: ['get_live_categories', 'get_live_streams'],
+        movie: ['get_vod_categories', 'get_vod_streams'],
+        series: ['get_series_categories', 'get_series'] }[k];
+      const [c, s] = await Promise.all([call(acc, act[0]), call(acc, act[1])]);
       cats = Array.isArray(c) ? c : [];
       items = Array.isArray(s) ? s : [];
       cache.set(key, { cats, items });
@@ -58,6 +60,7 @@
   });
 
   function play(i: any) {
+    if (kind === 'series') { openSeries = i; return; }
     const url = kind === 'live' ? liveUrl(acc, i.stream_id) : movieUrl(acc, i.stream_id, i.container_extension);
     playing = { title: String(i.name ?? ''), url, kind };
   }
@@ -86,7 +89,7 @@
     <div class="tabs">
       <button class="tab" class:on={kind === 'live'} onclick={() => load('live')}>{t('Canlı TV', 'Live TV')}</button>
       <button class="tab" class:on={kind === 'movie'} onclick={() => load('movie')}>{t('Filmler', 'Movies')}</button>
-      <button class="tab" disabled title={t('Yakında', 'Coming soon')}>{t('Diziler', 'Series')}</button>
+      <button class="tab" class:on={kind === 'series'} onclick={() => load('series')}>{t('Diziler', 'Series')}</button>
     </div>
     <input class="search pill" placeholder={t('Ara…', 'Search…')} bind:value={query} />
     <div class="acct">
@@ -134,8 +137,8 @@
       {:else if shown.length === 0}
         <div class="muted pad">{t('Sonuç yok', 'No results')}</div>
       {:else}
-        <div class="grid" class:posters={kind === 'movie'}>
-          {#each shown.slice(0, limit) as i (i.stream_id)}
+        <div class="grid" class:posters={kind !== 'live'}>
+          {#each shown.slice(0, limit) as i (i.stream_id ?? i.series_id)}
             <button class="glass row" onclick={() => play(i)}>
               {#if (i.stream_icon || i.cover) && base}
                 <img loading="lazy" alt="" src={viaProxy(base, i.stream_icon || i.cover)}
@@ -153,6 +156,11 @@
   </main>
 </div>
 
+{#if openSeries}
+  <SeriesDetail {acc} item={openSeries} onclose={() => (openSeries = null)}
+    onplay={(title, url) => (playing = { title, url, kind: 'movie' })} />
+{/if}
+
 {#if playing}
   <Player title={playing.title} url={playing.url} kind={playing.kind} onclose={() => (playing = null)} />
 {/if}
@@ -161,12 +169,11 @@
   .app { height: 100%; display: flex; flex-direction: column; padding: 14px; gap: 12px; }
   .bar { display: flex; align-items: center; gap: 14px; padding: 8px 12px; position: relative; z-index: 5; }
   .tabs { display: flex; gap: 4px; }
-  .tab { padding: 8px 16px; border-radius: 999px; color: var(--muted); font-weight: 600; }
+  .tab { padding: 8px 16px; border-radius: 999px; color: var(--muted); font-weight: 700; }
   .tab.on { background: color-mix(in srgb, var(--accent) 45%, transparent); color: var(--text); box-shadow: inset 0 1px 0 rgba(255,255,255,.3); }
-  .tab:disabled { opacity: 0.4; cursor: default; }
-  .search { max-width: 420px; flex: 1; }
+    .search { max-width: 420px; flex: 1; }
   .acct { margin-left: auto; position: relative; }
-  .menu { position: absolute; right: 0; top: 46px; width: 260px; padding: 12px; display: flex; flex-direction: column; gap: 8px; z-index: 10; }
+  .menu { position: absolute; right: 0; top: 46px; width: 270px; padding: 12px; display: flex; flex-direction: column; gap: 8px; z-index: 10; background: color-mix(in srgb, var(--solid) 97%, transparent); backdrop-filter: blur(28px) saturate(1.4); -webkit-backdrop-filter: blur(28px) saturate(1.4); }
   .small { font-size: 12px; }
   .dots { display: flex; gap: 10px; }
   .dot { width: 22px; height: 22px; border-radius: 50%; border: 2px solid transparent; }
@@ -180,7 +187,8 @@
   .danger { color: #fca5a5; }
   main { flex: 1; min-height: 0; display: flex; gap: 12px; }
   .cats { width: 230px; padding: 8px; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
-  .cat { text-align: left; padding: 8px 12px; border-radius: 10px; color: var(--muted); }
+  .cat { text-align: left; padding: 8px 12px; border-radius: 10px; color: var(--text); opacity: .88; }
+  .cat:hover, .cat.on { opacity: 1; }
   .cat:hover { background: rgba(255,255,255,.08); }
   .cat.on { background: color-mix(in srgb, var(--accent) 40%, transparent); color: var(--text); }
   .list { flex: 1; overflow-y: auto; padding-right: 4px; }
@@ -193,6 +201,6 @@
   .row img, .ph { width: 44px; height: 44px; border-radius: 10px; object-fit: contain; background: rgba(255,255,255,.06); flex: none; }
   .posters .row { flex-direction: column; align-items: stretch; text-align: center; }
   .posters .row img, .posters .ph { width: 100%; height: 190px; object-fit: cover; }
-  .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+  .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
   .posters .name { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; }
 </style>

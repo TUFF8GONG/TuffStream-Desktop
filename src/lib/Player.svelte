@@ -28,7 +28,7 @@
       'This stream could not be played. The server may not respond, or the codec is not supported on this system.'
     ));
     try {
-      if (kind === 'movie') {
+      if (kind !== 'live') {
         video.src = viaProxy(b, url);
         video.onerror = fail;
         await video.play().catch(() => {});

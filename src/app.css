@@ -6,7 +6,7 @@
   --orb2: rgba(59, 130, 246, 0.35);
   --solid: #17142b;
   --text: #f2f0ff;
-  --muted: rgba(242, 240, 255, 0.62);
+  --muted: rgba(244, 242, 255, 0.86);
 }
 [data-theme='red'] {
   --accent: #fb7185; --bg1: #1a0509; --bg2: #3b0a14;
@@ -22,6 +22,7 @@ html, body, #app { height: 100%; margin: 0; }
 body {
   font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', sans-serif;
   color: var(--text);
+  font-weight: 500;
   background:
     radial-gradient(60vmax 60vmax at 12% 8%, var(--orb1), transparent 60%),
     radial-gradient(50vmax 50vmax at 90% 92%, var(--orb2), transparent 60%),
@@ -48,6 +49,7 @@ body {
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 
+::placeholder { color: rgba(244, 242, 255, 0.72); opacity: 1; }
 button, input, select {
   font: inherit; color: inherit; outline: none;
 }

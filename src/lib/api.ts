@@ -1,7 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 
 export type Account = { id: string; name: string; server: string; user: string; pass: string };
-export type Kind = 'live' | 'movie';
+export type Kind = 'live' | 'movie' | 'series';
 
 /** Tarayıcı diline göre Türkçe / İngilizce. */
 export const t = (tr: string, en: string) =>
@@ -30,6 +30,9 @@ export const liveUrl = (a: Account, id: string | number, ext = 'm3u8') =>
   `${origin(a.server)}/live/${enc(a.user)}/${enc(a.pass)}/${id}.${ext}`;
 export const movieUrl = (a: Account, id: string | number, ext?: string) =>
   `${origin(a.server)}/movie/${enc(a.user)}/${enc(a.pass)}/${id}.${ext || 'mp4'}`;
+
+export const episodeUrl = (a: Account, id: string | number, ext?: string) =>
+  `${origin(a.server)}/series/${enc(a.user)}/${enc(a.pass)}/${id}.${ext || 'mp4'}`;
 
 export async function checkLogin(acc: Account): Promise<void> {
   const r = await call(acc);
