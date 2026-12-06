@@ -1,0 +1,38 @@
+TuffStream IPTV & Fin Player - Proprietary License
+
+Copyright (c) 2026 TuffStream. All rights reserved.
+
+1. Grant. You are granted a limited, non-exclusive, non-transferable, revocable
+   license to install and use the official binary releases of the Software on
+   devices you own or control, for personal, non-commercial purposes.
+
+2. Restrictions. Without prior written permission from the copyright holder you
+   may NOT:
+   a. copy, modify, adapt, translate or create derivative works of the Software;
+   b. redistribute, sublicense, sell, rent, lease or publish the Software or any
+      part of it, in source or binary form, including modified or re-branded
+      versions and re-uploads to any store, website or repository;
+   c. reverse engineer, decompile or disassemble the Software, except where
+      applicable law expressly permits it despite this restriction;
+   d. remove or alter any copyright notice, name, logo or branding;
+   e. use the name, logo or artwork of the Software to promote or identify any
+      other product.
+
+3. Ownership. The Software, including its source code, design, artwork and
+   documentation, is and remains the exclusive property of the copyright holder.
+   No rights are granted except those expressly stated in this license.
+
+4. No content. The Software is a player only and includes no channels, streams
+   or media. You are solely responsible for the content you access with it and
+   for having the legal right to do so.
+
+5. Third-party components. The Software includes third-party open-source
+   components (for example libVLC, AndroidX, Jetpack Compose, Media3, Coil),
+   which remain under their own licenses.
+
+6. No warranty. THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+   EXPRESS OR IMPLIED. IN NO EVENT SHALL THE COPYRIGHT HOLDER BE LIABLE FOR ANY
+   CLAIM, DAMAGES OR OTHER LIABILITY ARISING FROM THE USE OF THE SOFTWARE.
+
+7. Termination. This license terminates automatically if you breach any of its
+   terms. On termination you must delete all copies of the Software.

@@ -1,0 +1,42 @@
+import type { Account } from './api';
+
+function load<T>(key: string, def: T): T {
+  try {
+    const v = localStorage.getItem(key);
+    return v ? (JSON.parse(v) as T) : def;
+  } catch {
+    return def;
+  }
+}
+
+export const app = $state({
+  accounts: load<Account[]>('accounts', []),
+  activeId: load<string | null>('active', null),
+  theme: load<string>('theme', 'purple'),
+  reduceGlass: load<boolean>('reduce', false)
+});
+
+export function persist() {
+  try {
+    localStorage.setItem('accounts', JSON.stringify(app.accounts));
+    localStorage.setItem('active', JSON.stringify(app.activeId));
+    localStorage.setItem('theme', JSON.stringify(app.theme));
+    localStorage.setItem('reduce', JSON.stringify(app.reduceGlass));
+  } catch {}
+}
+
+export function active(): Account | undefined {
+  return app.accounts.find((a) => a.id === app.activeId);
+}
+
+export function addAccount(a: Account) {
+  app.accounts.push(a);
+  app.activeId = a.id;
+  persist();
+}
+
+export function removeAccount(id: string) {
+  app.accounts = app.accounts.filter((a) => a.id !== id);
+  if (app.activeId === id) app.activeId = app.accounts[0]?.id ?? null;
+  persist();
+}

@@ -1,0 +1,70 @@
+:root {
+  --accent: #a78bfa;
+  --bg1: #0b0724;
+  --bg2: #1d0f4a;
+  --orb1: rgba(124, 58, 237, 0.55);
+  --orb2: rgba(59, 130, 246, 0.35);
+  --solid: #17142b;
+  --text: #f2f0ff;
+  --muted: rgba(242, 240, 255, 0.62);
+}
+[data-theme='red'] {
+  --accent: #fb7185; --bg1: #1a0509; --bg2: #3b0a14;
+  --orb1: rgba(225, 29, 72, 0.5); --orb2: rgba(249, 115, 22, 0.3); --solid: #2a0d14;
+}
+[data-theme='gold'] {
+  --accent: #fbbf24; --bg1: #1a1205; --bg2: #3a2a08;
+  --orb1: rgba(234, 179, 8, 0.45); --orb2: rgba(244, 114, 62, 0.28); --solid: #2a2008;
+}
+
+* { box-sizing: border-box; }
+html, body, #app { height: 100%; margin: 0; }
+body {
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', sans-serif;
+  color: var(--text);
+  background:
+    radial-gradient(60vmax 60vmax at 12% 8%, var(--orb1), transparent 60%),
+    radial-gradient(50vmax 50vmax at 90% 92%, var(--orb2), transparent 60%),
+    linear-gradient(160deg, var(--bg1), var(--bg2));
+  background-attachment: fixed;
+  overflow: hidden;
+}
+
+/* Cam yüzey: yalnızca küçük paneller blur'lanır (hafiflik için tüm ekran değil). */
+.glass {
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 18px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 10px 30px rgba(0, 0, 0, 0.32);
+  backdrop-filter: blur(18px) saturate(1.6);
+  -webkit-backdrop-filter: blur(18px) saturate(1.6);
+}
+.pill { border-radius: 999px; }
+.reduce .glass, .reduce .glass-strong {
+  backdrop-filter: none; -webkit-backdrop-filter: none; background: var(--solid);
+}
+@supports not (backdrop-filter: blur(1px)) {
+  .glass { background: var(--solid); }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+
+button, input, select {
+  font: inherit; color: inherit; outline: none;
+}
+button { cursor: pointer; border: 0; background: none; }
+input {
+  background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 12px; padding: 10px 14px; width: 100%;
+}
+input:focus { border-color: var(--accent); }
+.btn {
+  padding: 10px 18px; border-radius: 999px; font-weight: 600;
+  background: rgba(255, 255, 255, 0.1); border: 1px solid rgba(255, 255, 255, 0.18);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25);
+}
+.btn:hover { background: rgba(255, 255, 255, 0.16); }
+.btn.primary { background: color-mix(in srgb, var(--accent) 55%, transparent); }
+.btn:disabled { opacity: 0.5; cursor: default; }
+.muted { color: var(--muted); }
+::-webkit-scrollbar { width: 10px; }
+::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.18); border-radius: 8px; }

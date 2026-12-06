@@ -1,0 +1,32 @@
+[package]
+name = "tuffstream-desktop"
+version = "0.1.0"
+description = "TuffStream Desktop"
+edition = "2021"
+
+[lib]
+name = "tuffstream_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream", "gzip"] }
+axum = "0.7"
+tokio = { version = "1", features = ["rt-multi-thread", "net", "macros"] }
+tower-http = { version = "0.5", features = ["cors"] }
+url = "2"
+urlencoding = "2"
+uuid = { version = "1", features = ["v4"] }
+
+# Hafiflik: küçük ve hızlı ikili
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
