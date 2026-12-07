@@ -12,9 +12,8 @@ export type Account = {
   userId?: string;
 };
 
-/** Tarayıcı diline göre Türkçe / İngilizce. */
-export const t = (tr: string, en: string) =>
-  navigator.language.toLowerCase().startsWith('tr') ? tr : en;
+export { t } from './i18n';
+import { t } from './i18n';
 
 export function origin(server: string): string {
   const s = server.trim().replace(/\/+$/, '');
@@ -93,7 +92,7 @@ export function deviceId(): string {
 
 export function jfHeaders(token?: string, variant: 'emby' | 'auth' | 'both' = 'both'): Record<string, string> {
   const v =
-    `MediaBrowser Client="TuffStream Desktop", Device="Desktop", DeviceId="${deviceId()}", Version="0.1.8"` +
+    `MediaBrowser Client="TuffStream Desktop", Device="Desktop", DeviceId="${deviceId()}", Version="0.1.11"` +
     (token ? `, Token="${token}"` : '');
   if (variant === 'auth') return { Authorization: v };
   if (variant === 'emby') return { 'X-Emby-Authorization': v };

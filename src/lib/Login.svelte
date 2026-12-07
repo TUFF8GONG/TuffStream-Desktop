@@ -1,6 +1,7 @@
 <script lang="ts">
   import { addAccount } from './store.svelte';
   import { loginJellyfin, loginXtream, t, type Account } from './api';
+  import { LANGS, langPref, setLang } from './i18n';
 
   let { ondone, oncancel }: { ondone: () => void; oncancel?: () => void } = $props();
   let type = $state<'xtream' | 'jellyfin'>('xtream');
@@ -35,6 +36,10 @@
 <div class="wrap">
   <form class="glass card" onsubmit={submit}>
     <h1>TuffStream</h1>
+    <select class="lang" value={langPref()} onchange={(e) => setLang(e.currentTarget.value)} aria-label={t('Dil', 'Language')}>
+      <option value="system">{t('Sistem varsayılanı', 'System default')}</option>
+      {#each LANGS as l}<option value={l.code}>{l.native}</option>{/each}
+    </select>
     <div class="seg">
       <button type="button" class:on={type === 'xtream'} onclick={() => (type = 'xtream')}>Xtream</button>
       <button type="button" class:on={type === 'jellyfin'} onclick={() => (type = 'jellyfin')}>Jellyfin</button>

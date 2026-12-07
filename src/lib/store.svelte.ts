@@ -18,7 +18,9 @@ export const app = $state({
   pins: load<Record<string, string[]>>('pins', {}),
   /** Hesap başına açılış sekmesi */
   defTab: load<Record<string, string>>('deftab', {}),
-  sort: load<'' | 'az' | 'new'>('sort', '')
+  sort: load<'' | 'az' | 'new'>('sort', ''),
+  /** Varsayılan kategori: "hesapId:sekme" -> kategori kimliği */
+  defCat: load<Record<string, string>>('defcat', {})
 });
 
 export function persist() {
@@ -30,6 +32,7 @@ export function persist() {
     localStorage.setItem('pins', JSON.stringify(app.pins));
     localStorage.setItem('deftab', JSON.stringify(app.defTab));
     localStorage.setItem('sort', JSON.stringify(app.sort));
+    localStorage.setItem('defcat', JSON.stringify(app.defCat));
   } catch {}
 }
 

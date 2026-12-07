@@ -15,12 +15,19 @@
   let hls: Hls | null = null;
   let ts: any = null;
   let playingOk = false;
-  let tried = new Set<Mode>();
   let startTimer: ReturnType<typeof setTimeout> | undefined;
   let watchdog: ReturnType<typeof setInterval> | undefined;
   let lastTime = -1;
-  let stalled = 0;
-  let retries = 0;
+  let stalledMs = 0;
+  /** Canlı yayında ardışık başarısız deneme sayısı ve (aynı biçimde) art arda hata */
+  let fails = 0;
+  let modeFails = 0;
+  let healthyMs = 0;
+  let restartTimer: ReturnType<typeof setTimeout> | undefined;
+  let status = $state('');
+  let lastTick = Date.now();
+  let pausedAt = 0;
+  let worker: Worker | null = null;
   let netRetries = 0;
   let mediaRetries = 0;
 
@@ -92,13 +99,34 @@
     ) + (detail ? `  [${detail}]` : '');
   }
 
-  /** Canlı yayında bu biçim olmadıysa diğerini dener; ikisi de olmazsa hata gösterir. */
+  /** Canlı yayında vazgeçilmez: hata/donma olunca yeniden bağlanır (önce hızlı, sonra 10 sn aralıkla, uzun kopmada 30 sn). */
   function failover() {
-    clearTimeout(startTimer);
-    tried.add(mode);
-    const other: Mode = mode === 'hls' ? 'ts' : 'hls';
-    if (kind === 'live' && !tried.has(other)) start(other);
+    if (kind === 'live') scheduleRestart(detail);
     else fail();
+  }
+
+  function scheduleRestart(reason: string) {
+    if (kind !== 'live' || restartTimer) return;
+    clearTimeout(startTimer);
+    if (reason) detail = reason;
+    const delay = fails === 0 ? 1500 : fails < 12 ? 10000 : 30000;
+    fails++;
+    modeFails++;
+    buffering = true;
+    error = '';
+    status = t('Yeniden bağlanılıyor…', 'Reconnecting…') + ` (${fails})`;
+    restartTimer = setTimeout(() => {
+      restartTimer = undefined;
+      if (modeFails > 2) { mode = mode === 'hls' ? 'ts' : 'hls'; modeFails = 1; }   // 2 denemede olmadıysa diğer biçim
+      void start(mode);
+    }, delay);
+  }
+
+  /** Kullanıcı HLS/TS düğmesine bastı. */
+  function manual(m: Mode) {
+    clearTimeout(restartTimer); restartTimer = undefined;
+    fails = 0; modeFails = 0; status = '';
+    void start(m);
   }
 
   async function start(m: Mode) {
@@ -106,12 +134,12 @@
     stop();
     mode = m;
     error = '';
-    detail = '';
+    if (kind !== 'live') detail = '';
     buffering = true;
     playingOk = false;
-    stalled = 0; lastTime = -1;
+    stalledMs = 0; healthyMs = 0; lastTime = -1; lastTick = Date.now();
     const b = await proxyBase();
-    if (kind === 'live') startTimer = setTimeout(() => { if (!playingOk) failover(); }, 15000);
+    if (kind === 'live') startTimer = setTimeout(() => { if (!playingOk) scheduleRestart('start-timeout'); }, 15000);
     try {
       const isHls = /\.m3u8(\?|$)/i.test(url);
       if (kind !== 'live' && !isHls) {
@@ -140,6 +168,7 @@
         );
         ts.attachMediaElement(video);
         ts.on(mpegts.Events.ERROR, (type: string, det: string) => { detail = `${type}/${det}`; reconnectOrFail(); });
+        ts.on(mpegts.Events.LOADING_COMPLETE, () => scheduleRestart('ended'));
         ts.load();
         await ts.play();
       } else {
@@ -151,6 +180,7 @@
           netRetries = 0; mediaRetries = 0;
           hls = new Hls({
             lowLatencyMode: false,
+            backBufferLength: 30,
             // Jellyfin dönüştürmeyi başlatana kadar bekleyebilir
             manifestLoadingTimeOut: 60000, levelLoadingTimeOut: 60000, fragLoadingTimeOut: 60000
           });
@@ -169,11 +199,9 @@
     } catch { failover(); }
   }
 
-  /** Canlı yayın koptuysa aynı biçimle yeniden bağlanır; tekrar tekrar olursa diğer biçime geçer. */
   function reconnectOrFail() {
     if (kind !== 'live') return fail();
-    if (retries++ < 4) start(mode);
-    else { retries = 0; failover(); }
+    scheduleRestart(detail);
   }
 
   function onPlaying() {
@@ -181,26 +209,58 @@
     buffering = false;
     clearTimeout(startTimer);
     error = '';
-    if (kind === 'live') fmtSet(mode);
+    status = '';
   }
 
-  /** Canlı yayında görüntü ~8 sn ilerlemezse (donma, "videoymuş gibi bitme") yayın yeniden açılır. */
+  /** Her ~2 sn: canlı yayında görüntü 10 sn ilerlemediyse (donma, kick, kopma, uyku sonrası) yayını yeniler. */
   function tick() {
-    if (kind !== 'live' || !video || video.paused || !playingOk) return;
-    if (video.currentTime === lastTime) stalled += 2; else { stalled = 0; lastTime = video.currentTime; retries = Math.min(retries, 1); }
-    if (stalled >= 8) { stalled = 0; reconnectOrFail(); }
+    const now = Date.now();
+    const dt = Math.min(now - lastTick, 10 * 60 * 1000);
+    lastTick = now;
+    if (kind !== 'live' || !video || restartTimer) return;
+    if (video.paused) { stalledMs = 0; return; }       // kullanıcı duraklattı
+    if (!playingOk) return;                             // başlangıç zaman aşımı ayrıca izleniyor
+    if (video.currentTime === lastTime) {
+      stalledMs += dt;
+      healthyMs = 0;
+    } else {
+      stalledMs = 0; lastTime = video.currentTime;
+      healthyMs += dt;
+      if (healthyMs >= 20000 && fails > 0) { fails = 0; modeFails = 0; }   // 20 sn kesintisiz aktı: sayaçlar sıfırlanır
+      if (healthyMs >= 20000) fmtSet(mode);
+    }
+    if (stalledMs >= 10000) { stalledMs = 0; scheduleRestart('stall'); }
+  }
+
+  /** Uzun duraklatmadan sonra devam: yayın eskimiştir, canlıya döner. */
+  function onPlay() {
+    if (kind === 'live' && pausedAt && Date.now() - pausedAt > 15000 && !restartTimer) { pausedAt = 0; void start(mode); }
+    pausedAt = 0;
   }
 
   onMount(() => {
     loadVol();
     const first: Mode = kind === 'live' ? (fmtGet() ?? 'hls') : 'hls';
     start(first);
-    watchdog = setInterval(tick, 2000);
+    // Pencere arka plandayken sayfa zamanlayıcıları kısıldığı için sayaç bir Worker'da çalışır
+    try {
+      const url = URL.createObjectURL(new Blob(['setInterval(()=>postMessage(0),2000)'], { type: 'text/javascript' }));
+      worker = new Worker(url);
+      worker.onmessage = tick;
+    } catch { watchdog = setInterval(tick, 2000); }
+    const wake = () => { if (document.visibilityState === 'visible') tick(); };
+    const online = () => { if (kind === 'live' && !restartTimer && !playingOk) { fails = 0; void start(mode); } else if (kind === 'live') stalledMs = Math.max(stalledMs, 6000); };
+    document.addEventListener('visibilitychange', wake);
+    window.addEventListener('online', online);
     const k = (e: KeyboardEvent) => e.key === 'Escape' && onclose();
     window.addEventListener('keydown', k);
-    return () => window.removeEventListener('keydown', k);
+    return () => {
+      window.removeEventListener('keydown', k);
+      document.removeEventListener('visibilitychange', wake);
+      window.removeEventListener('online', online);
+    };
   });
-  onDestroy(() => { clearInterval(watchdog); stop(); });
+  onDestroy(() => { clearInterval(watchdog); clearTimeout(restartTimer); worker?.terminate(); stop(); });
 </script>
 
 <div class="back" role="presentation" onkeydown={() => {}} onclick={onclose}>
@@ -208,16 +268,18 @@
     <div class="top">
       <span class="title">{title}</span>
       {#if kind === 'live'}
-        <button class="btn pill small" class:primary={mode === 'hls'} onclick={() => { tried.clear(); retries = 0; start('hls'); }}>HLS</button>
-        <button class="btn pill small" class:primary={mode === 'ts'} onclick={() => { tried.clear(); retries = 0; start('ts'); }}>TS</button>
+        <button class="btn pill small" class:primary={mode === 'hls'} onclick={() => manual('hls')}>HLS</button>
+        <button class="btn pill small" class:primary={mode === 'ts'} onclick={() => manual('ts')}>TS</button>
       {/if}
       <button class="btn pill small" onclick={onclose}>✕</button>
     </div>
     <div class="stage">
       <!-- svelte-ignore a11y_media_has_caption -->
-      <video bind:this={video} controls={!buffering || !!error} autoplay playsinline onplaying={onPlaying} onwaiting={() => (buffering = true)} onseeking={() => (buffering = true)} onseeked={() => (buffering = false)} oncanplay={() => (buffering = false)} onvolumechange={saveVol}
+      <video bind:this={video} controls={!buffering || !!error} autoplay playsinline onplaying={onPlaying} onwaiting={() => (buffering = true)} onseeking={() => (buffering = true)} onseeked={() => (buffering = false)} oncanplay={() => (buffering = false)} onvolumechange={saveVol} onpause={() => (pausedAt = Date.now())} onplay={onPlay}
+        onerror={() => { if (kind === 'live' && video?.currentSrc) scheduleRestart('media-error'); }}
         onended={() => kind === 'live' && reconnectOrFail()}></video>
       {#if buffering && !error}<div class="buf"><span class="ring big"></span></div>{/if}
+      {#if status}<div class="rec glass">{status}{detail ? ` [${detail}]` : ''}</div>{/if}
       {#if error}<div class="err glass">{error}</div>{/if}
     </div>
   </div>
@@ -234,5 +296,6 @@
   video { width: 100%; height: 100%; display: block; background: #000; object-fit: contain; }
   .buf { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
   .big { width: 46px; height: 46px; border-width: 4px; }
+  .rec { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); padding: 6px 14px; border-radius: 999px; font-size: 13px; font-weight: 700; max-width: calc(100% - 24px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: none; }
   .err { position: absolute; left: 12px; right: 12px; bottom: 56px; padding: 12px 14px; font-size: 14px; }
 </style>

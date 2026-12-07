@@ -8,6 +8,9 @@
   import Loading from './Loading.svelte';
   import { smooth } from './smooth';
   import { playback } from './session';
+  import { LANGS, langPref, setLang } from './i18n';
+  import FootballView from './FootballView.svelte';
+  import { channelKeywords, findChannelCategory } from './football';
 
   let { acc, onadd, onremove, onexpired }: { acc: Account; onadd: () => void; onremove: () => void; onexpired: () => void } = $props();
 
@@ -28,6 +31,7 @@
   let playing = $state<{ title: string; url: string; kind: Kind; stop?: () => Promise<void> | void } | null>(null);
   let busy = $state(false);
   let menu = $state(false);
+  let showFootball = $state(false);
   let openSeries = $state<Item | null>(null);
   let sentinel: HTMLElement | undefined = $state();
 
@@ -44,7 +48,8 @@
   };
   const themes = [['purple', '#a78bfa'], ['red', '#fb7185'], ['gold', '#fbbf24'], ['dark', '#64748b']];
 
-  async function load(k: Kind) {
+  async function load(k: Kind, keepCat = false) {
+    const prevCat = catId;
     kind = k;
     catId = '';
     query = '';
@@ -57,6 +62,9 @@
       const r = await fetchKind(k);
       if (my !== seq) return;   // bu arada başka sekmeye geçildi
       cats = r.cats; items = r.items;
+      // Önce (yenilemede) seçili kategori, yoksa o sekme için ayarlanan varsayılan kategori
+      const want = (keepCat && prevCat) || app.defCat[`${acc.id}:${k}`] || '';
+      catId = want && r.cats.some((c) => c.id === want) ? want : '';
     } catch (e) {
       if (my !== seq) return;
       error = String(e instanceof Error ? e.message : e);
@@ -80,12 +88,29 @@
     app.pins[pinKey()] = cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id];
     persist();
   }
+  function refresh() { pend.delete(kind); void load(kind, true); }
+  let defCatId = $derived(app.defCat[`${acc.id}:${kind}`] ?? '');
+  function toggleDefCat(id: string) {
+    const key = `${acc.id}:${kind}`;
+    if (app.defCat[key] === id) delete app.defCat[key]; else app.defCat[key] = id;
+    persist();
+  }
+  /** Maç kartındaki kanala tıklanınca: Canlı TV'de o kanalın kategorisini açar. */
+  async function jumpToChannel(ch: string) {
+    const kw = channelKeywords(ch);
+    if (!kw.length || !provider.tabs.includes('live')) return;
+    showFootball = false;
+    await load('live');
+    const hit = findChannelCategory(cats, kw);
+    if (hit) catId = hit.id;
+  }
   function setDefault(k: Kind) { app.defTab[acc.id] = k; persist(); }
   function setSort(s: 'az' | 'new') { app.sort = app.sort === s ? '' : s; persist(); }
 
   let shown = $derived.by(() => {
     const q = query.trim().toLowerCase();
     const f = items.filter((i) => (!catId || i.cats.includes(catId)) && (!q || i.name.toLowerCase().includes(q)));
+    if (kind === 'live') return f;   // Canlı TV'de sağlayıcının kendi sırası
     if (app.sort === 'az') return [...f].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
     if (app.sort === 'new') return [...f].sort((a, b) => (b.added - a.added) || ((Number(b.id) || 0) - (Number(a.id) || 0)));
     return f;
@@ -146,6 +171,8 @@
         <button class="tab" class:on={kind === k} onclick={() => load(k)}>{label[k]}</button>
       {/each}
     </div>
+    <button class="btn pill refresh" title={t('Maçlar', 'Matches')} aria-label={t('Maçlar', 'Matches')} onclick={() => (showFootball = true)}>🏆</button>
+    <button class="btn pill refresh" title={t('Yenile', 'Refresh')} aria-label={t('Yenile', 'Refresh')} disabled={loading} onclick={refresh}>⟳</button>
     <input class="search pill" placeholder={t('Ara…', 'Search…')} bind:value={query} />
     <div class="acct">
       <button class="btn pill" onclick={() => (menu = !menu)}>{acc.name} ▾</button>
@@ -168,6 +195,11 @@
               <button class="chip" class:on={(app.defTab[acc.id] ?? provider.tabs[0]) === k} onclick={() => setDefault(k)}>{label[k]}</button>
             {/each}
           </div>
+          <div class="muted small">{t('Dil', 'Language')}</div>
+          <select class="lang" value={langPref()} onchange={(e) => setLang(e.currentTarget.value)}>
+            <option value="system">{t('Sistem varsayılanı', 'System default')}</option>
+            {#each LANGS as l}<option value={l.code}>{l.native}</option>{/each}
+          </select>
           <hr />
           {#each app.accounts as a}
             <button class="item" class:on={a.id === acc.id}
@@ -188,6 +220,9 @@
       {#each sortedCats as c (c.id)}
         <div class="catrow" class:on={catId === c.id}>
           <button class="cat" onclick={() => (catId = c.id)}>{c.name}</button>
+          <button class="pin def" class:pinned={defCatId === c.id} aria-label={t('Varsayılan kategori', 'Default category')}
+            title={defCatId === c.id ? t('Varsayılan kategoriyi kaldır', 'Remove default category') : t('Varsayılan kategori yap', 'Set as default category')}
+            onclick={() => toggleDefCat(c.id)}>{defCatId === c.id ? '◉' : '○'}</button>
           <button class="pin" class:pinned={pinned.includes(c.id)} aria-label={t('Sabitle', 'Pin')}
             title={pinned.includes(c.id) ? t('Sabitlemeyi kaldır', 'Unpin') : t('En üste sabitle', 'Pin to top')}
             onclick={() => togglePin(c.id)}>{pinned.includes(c.id) ? '★' : '☆'}</button>
@@ -196,10 +231,12 @@
     </aside>
 
     <div class="right">
+    {#if kind !== 'live'}
     <div class="tools">
       <button class="chip" class:on={app.sort === 'az'} onclick={() => setSort('az')}>A–Z</button>
       <button class="chip" class:on={app.sort === 'new'} onclick={() => setSort('new')}>{t('Yeni', 'New')}</button>
     </div>
+    {/if}
     <section class="list" use:smooth>
       {#if loading}
         <Loading posters={kind !== 'live'} />
@@ -230,6 +267,10 @@
 
 {#if busy}
   <div class="glass busy"><span class="ring"></span> {t('Hazırlanıyor…', 'Preparing…')}</div>
+{/if}
+
+{#if showFootball}
+  <FootballView onclose={() => (showFootball = false)} onchannel={provider.tabs.includes('live') ? jumpToChannel : null} />
 {/if}
 
 {#if openSeries}
@@ -269,7 +310,11 @@
   .catrow.on { background: color-mix(in srgb, var(--accent) 40%, transparent); }
   .cat { flex: 1; min-width: 0; text-align: left; padding: 8px 4px 8px 12px; color: var(--text); opacity: .88; }
   .catrow:hover .cat, .catrow.on .cat { opacity: 1; }
-  .pin { padding: 4px 10px; color: var(--muted); opacity: 0; font-size: 15px; }
+  .refresh { padding: 8px 14px; font-size: 18px; line-height: 1; }
+  .lang { width: 100%; }
+  .pin.def { padding-right: 2px; }
+  .catrow:hover .pin.def, .pin.def.pinned { color: var(--accent); }
+  .pin { padding: 4px 8px; color: var(--muted); opacity: 0; font-size: 15px; }
   .catrow:hover .pin, .pin.pinned { opacity: 1; }
   .pin.pinned { color: #fbbf24; }
   .right { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }

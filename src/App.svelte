@@ -3,6 +3,7 @@
   import { app, active, persist, removeAccount } from './lib/store.svelte';
   import { t, loginJellyfin, type Account } from './lib/api';
   import { installCloseHandler } from './lib/session';
+  import { applyDir } from './lib/i18n';
   import Login from './lib/Login.svelte';
   import Library from './lib/Library.svelte';
   import Loading from './lib/Loading.svelte';
@@ -13,6 +14,7 @@
   let signErr = $state('');
   let lastRelogin = 0;
 
+  applyDir();
   onMount(installCloseHandler);
 
   $effect(() => {
