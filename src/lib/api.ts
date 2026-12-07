@@ -22,11 +22,11 @@ export function origin(server: string): string {
 }
 
 /** Girilen adrese göre denenecek adresler: https çalışmazsa aynı sunucu/port http ile, şema yoksa http sonra https. */
-export function candidates(server: string): string[] {
+export function candidates(server: string, httpsFirst = false): string[] {
   const s = server.trim().replace(/\/+$/, '');
   if (/^https:\/\//i.test(s)) return [s, s.replace(/^https:\/\//i, 'http://')];
   if (/^http:\/\//i.test(s)) return [s];
-  return [`http://${s}`, `https://${s}`];
+  return httpsFirst ? [`https://${s}`, `http://${s}`] : [`http://${s}`, `https://${s}`];
 }
 
 export function call(acc: Account, action?: string, params?: Record<string, string>) {
@@ -58,9 +58,9 @@ export const episodeUrl = (a: Account, id: string | number, ext?: string) =>
 class Reached extends Error {}
 const reached = (e: unknown) => e instanceof Reached || /^HTTP \d+/.test(String(e instanceof Error ? e.message : e));
 
-async function tryHosts<T>(server: string, fn: (base: string) => Promise<T>): Promise<{ base: string; value: T }> {
+async function tryHosts<T>(server: string, fn: (base: string) => Promise<T>, httpsFirst = false): Promise<{ base: string; value: T }> {
   let last: unknown;
-  for (const b of candidates(server)) {
+  for (const b of candidates(server, httpsFirst)) {
     try {
       return { base: b, value: await fn(b) };
     } catch (e) {
@@ -91,24 +91,31 @@ function deviceId(): string {
   } catch { return 'tuffstream-desktop'; }
 }
 
-export function jfHeaders(token?: string): Record<string, string> {
-  return {
-    'X-Emby-Authorization':
-      `MediaBrowser Client="TuffStream Desktop", Device="Desktop", DeviceId="${deviceId()}", Version="0.1.3"` +
-      (token ? `, Token="${token}"` : '')
-  };
+export function jfHeaders(token?: string, variant: 'emby' | 'auth' | 'both' = 'both'): Record<string, string> {
+  const v =
+    `MediaBrowser Client="TuffStream Desktop", Device="Desktop", DeviceId="${deviceId()}", Version="0.1.4"` +
+    (token ? `, Token="${token}"` : '');
+  if (variant === 'auth') return { Authorization: v };
+  if (variant === 'emby') return { 'X-Emby-Authorization': v };
+  return { 'X-Emby-Authorization': v, Authorization: v };
 }
 
-/** Jellyfin girişi (kullanıcı adı + parola). */
+/** Jellyfin girişi (kullanıcı adı + parola). Adres: https/http ikisi de olur; başlık biçimi 400 verirse diğeri denenir. */
 export async function loginJellyfin(acc: Account): Promise<Account> {
+  const body = { Username: acc.user, Pw: acc.pass, Password: acc.pass };
   const { base: b, value } = await tryHosts(acc.server, async (b) => {
-    try {
-      return await httpJson('POST', `${b}/Users/AuthenticateByName`, jfHeaders(), { Username: acc.user, Pw: acc.pass });
-    } catch (e) {
-      if (/^HTTP 401|^HTTP 403/.test(String(e))) throw wrongLogin();
-      throw e;
+    let err: unknown;
+    for (const variant of ['emby', 'auth'] as const) {
+      try {
+        return await httpJson('POST', `${b}/Users/AuthenticateByName`, jfHeaders(undefined, variant), body);
+      } catch (e) {
+        err = e;
+        if (/^HTTP 401|^HTTP 403/.test(String(e))) throw wrongLogin();
+        if (!/^HTTP 400/.test(String(e))) throw e;
+      }
     }
-  });
+    throw err;
+  }, true);
   if (!value?.AccessToken || !value?.User?.Id) throw new Error(t('Giriş yanıtı geçersiz', 'Invalid sign-in response'));
   return { ...acc, type: 'jellyfin', server: b, token: value.AccessToken, userId: value.User.Id };
 }
