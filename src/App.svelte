@@ -17,5 +17,7 @@
 {#if !acc || adding}
   <Login oncancel={acc ? () => (adding = false) : undefined} ondone={() => (adding = false)} />
 {:else}
-  <Library {acc} onadd={() => (adding = true)} onremove={() => removeAccount(acc.id)} />
+  {#key acc.id}
+    <Library {acc} onadd={() => (adding = true)} onremove={() => removeAccount(acc.id)} />
+  {/key}
 {/if}

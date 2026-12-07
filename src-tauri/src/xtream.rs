@@ -43,11 +43,42 @@ pub async fn call(
             q.append_pair(k, v);
         }
     }
-    let resp = client.get(url).send().await.map_err(|e| format!("Connection error: {e}"))?;
+    let resp = client.get(url).send().await.map_err(|e| format!("Connection error: {}", e.without_url()))?;
     if !resp.status().is_success() {
-        return Err(format!("Server returned {}", resp.status()));
+        return Err(format!("HTTP {}", resp.status().as_u16()));
     }
     let text = resp.text().await.map_err(|e| format!("Read error: {e}"))?;
+    serde_json::from_str(&text).map_err(|_| "The server did not return a valid response".to_string())
+}
+
+/// Genel JSON isteği (Jellyfin için). Hata iletilerinde adres/parola sızmaması için URL çıkarılır.
+pub async fn http_json(
+    client: &reqwest::Client,
+    method: &str,
+    url: &str,
+    headers: HashMap<String, String>,
+    body: Option<serde_json::Value>,
+) -> Result<serde_json::Value, String> {
+    let m = reqwest::Method::from_bytes(method.as_bytes()).map_err(|_| "Bad method".to_string())?;
+    let u = Url::parse(url).map_err(|e| format!("Invalid address: {e}"))?;
+    if u.scheme() != "http" && u.scheme() != "https" {
+        return Err("Invalid address scheme".into());
+    }
+    let mut req = client.request(m, u);
+    for (k, v) in headers {
+        req = req.header(k, v);
+    }
+    if let Some(b) = body {
+        req = req.json(&b);
+    }
+    let resp = req.send().await.map_err(|e| format!("Connection error: {}", e.without_url()))?;
+    if !resp.status().is_success() {
+        return Err(format!("HTTP {}", resp.status().as_u16()));
+    }
+    let text = resp.text().await.map_err(|e| format!("Read error: {}", e.without_url()))?;
+    if text.trim().is_empty() {
+        return Ok(serde_json::Value::Null);
+    }
     serde_json::from_str(&text).map_err(|_| "The server did not return a valid response".to_string())
 }
 

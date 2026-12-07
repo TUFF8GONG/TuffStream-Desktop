@@ -1,16 +1,20 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { app, persist } from './store.svelte';
-  import { call, liveUrl, movieUrl, proxyBase, viaProxy, t, type Account, type Kind } from './api';
+  import { proxyBase, viaProxy, t, type Account, type Kind } from './api';
+  import { makeProvider, type Cat, type Item } from './providers';
   import Player from './Player.svelte';
   import SeriesDetail from './SeriesDetail.svelte';
+  import Loading from './Loading.svelte';
 
   let { acc, onadd, onremove }: { acc: Account; onadd: () => void; onremove: () => void } = $props();
 
-  type Cat = { category_id: string; category_name: string };
-  let kind = $state<Kind>('live');
+  // Hesap değişince App.svelte bu bileşeni yeniden kurar ({#key}); ilk değer yeterli
+  // svelte-ignore state_referenced_locally
+  const provider = makeProvider(acc);
+  let kind = $state<Kind>(provider.tabs[0]);
   let cats = $state<Cat[]>([]);
-  let items = $state<any[]>([]);
+  let items = $state<Item[]>([]);
   let catId = $state<string>('');
   let query = $state('');
   let limit = $state(120);
@@ -19,10 +23,14 @@
   let base = $state('');
   let playing = $state<{ title: string; url: string; kind: Kind } | null>(null);
   let menu = $state(false);
-  let openSeries = $state<any | null>(null);
+  let openSeries = $state<Item | null>(null);
   let sentinel: HTMLElement | undefined = $state();
 
-  const cache = new Map<string, { cats: Cat[]; items: any[] }>();
+  const cache = new Map<string, { cats: Cat[]; items: Item[] }>();
+  const label: Record<Kind, string> = {
+    live: t('Canlı TV', 'Live TV'), movie: t('Filmler', 'Movies'), series: t('Diziler', 'Series')
+  };
+  const themes = [['purple', '#a78bfa'], ['red', '#fb7185'], ['gold', '#fbbf24'], ['dark', '#64748b']];
 
   async function load(k: Kind) {
     kind = k;
@@ -30,20 +38,15 @@
     query = '';
     limit = 120;
     error = '';
-    const key = `${acc.id}:${k}`;
-    const hit = cache.get(key);
+    const hit = cache.get(k);
     if (hit) { cats = hit.cats; items = hit.items; return; }
     loading = true;
     try {
-      const act = { live: ['get_live_categories', 'get_live_streams'],
-        movie: ['get_vod_categories', 'get_vod_streams'],
-        series: ['get_series_categories', 'get_series'] }[k];
-      const [c, s] = await Promise.all([call(acc, act[0]), call(acc, act[1])]);
-      cats = Array.isArray(c) ? c : [];
-      items = Array.isArray(s) ? s : [];
-      cache.set(key, { cats, items });
+      const r = await provider.load(k);
+      cats = r.cats; items = r.items;
+      cache.set(k, r);
     } catch (e) {
-      error = String(e);
+      error = String(e instanceof Error ? e.message : e);
       cats = []; items = [];
     } finally {
       loading = false;
@@ -52,22 +55,17 @@
 
   let shown = $derived.by(() => {
     const q = query.trim().toLowerCase();
-    return items.filter(
-      (i) =>
-        (!catId || String(i.category_id) === catId) &&
-        (!q || String(i.name ?? '').toLowerCase().includes(q))
-    );
+    return items.filter((i) => (!catId || i.cats.includes(catId)) && (!q || i.name.toLowerCase().includes(q)));
   });
 
-  function play(i: any) {
+  function play(i: Item) {
     if (kind === 'series') { openSeries = i; return; }
-    const url = kind === 'live' ? liveUrl(acc, i.stream_id) : movieUrl(acc, i.stream_id, i.container_extension);
-    playing = { title: String(i.name ?? ''), url, kind };
+    playing = { title: i.name, url: provider.url(kind, i), kind };
   }
 
   onMount(() => {
     proxyBase().then((b) => (base = b));
-    load('live');
+    load(kind);
   });
 
   // Aşağı kaydırdıkça listeyi uzat (binlerce satırı birden çizmemek için)
@@ -80,16 +78,14 @@
     return () => io.disconnect();
   });
   $effect(() => { shown; limit = 120; });
-
-  const themes = [['purple', '#a78bfa'], ['red', '#fb7185'], ['gold', '#fbbf24']];
 </script>
 
 <div class="app">
   <header class="glass bar">
     <div class="tabs">
-      <button class="tab" class:on={kind === 'live'} onclick={() => load('live')}>{t('Canlı TV', 'Live TV')}</button>
-      <button class="tab" class:on={kind === 'movie'} onclick={() => load('movie')}>{t('Filmler', 'Movies')}</button>
-      <button class="tab" class:on={kind === 'series'} onclick={() => load('series')}>{t('Diziler', 'Series')}</button>
+      {#each provider.tabs as k}
+        <button class="tab" class:on={kind === k} onclick={() => load(k)}>{label[k]}</button>
+      {/each}
     </div>
     <input class="search pill" placeholder={t('Ara…', 'Search…')} bind:value={query} />
     <div class="acct">
@@ -110,7 +106,9 @@
           <hr />
           {#each app.accounts as a}
             <button class="item" class:on={a.id === acc.id}
-              onclick={() => { app.activeId = a.id; persist(); menu = false; cache.clear(); load(kind); }}>{a.name}</button>
+              onclick={() => { app.activeId = a.id; persist(); menu = false; }}>
+              {a.name} <span class="muted small">{a.type === 'jellyfin' ? 'Jellyfin' : 'Xtream'}</span>
+            </button>
           {/each}
           <button class="item" onclick={() => { menu = false; onadd(); }}>＋ {t('Hesap ekle', 'Add account')}</button>
           <button class="item danger" onclick={() => { menu = false; onremove(); }}>{t('Bu hesabı sil', 'Remove this account')}</button>
@@ -123,25 +121,25 @@
     <aside class="glass cats">
       <button class="cat" class:on={catId === ''} onclick={() => (catId = '')}>{t('Tümü', 'All')}</button>
       {#each cats as c}
-        <button class="cat" class:on={catId === String(c.category_id)} onclick={() => (catId = String(c.category_id))}>
-          {c.category_name}
+        <button class="cat" class:on={catId === c.id} onclick={() => (catId = c.id)}>
+          {c.name}
         </button>
       {/each}
     </aside>
 
     <section class="list">
       {#if loading}
-        <div class="muted pad">{t('Yükleniyor…', 'Loading…')}</div>
+        <Loading posters={kind !== 'live'} />
       {:else if error}
         <div class="pad err">{error}</div>
       {:else if shown.length === 0}
         <div class="muted pad">{t('Sonuç yok', 'No results')}</div>
       {:else}
-        <div class="grid" class:posters={kind !== 'live'}>
-          {#each shown.slice(0, limit) as i (i.stream_id ?? i.series_id)}
+        <div class="grid fade-in" class:posters={kind !== 'live'}>
+          {#each shown.slice(0, limit) as i (i.id)}
             <button class="glass row" onclick={() => play(i)}>
-              {#if (i.stream_icon || i.cover) && base}
-                <img loading="lazy" alt="" src={viaProxy(base, i.stream_icon || i.cover)}
+              {#if i.image && base}
+                <img loading="lazy" alt="" src={viaProxy(base, i.image)}
                   onerror={(e) => ((e.currentTarget as HTMLImageElement).style.visibility = 'hidden')} />
               {:else}
                 <span class="ph"></span>
@@ -157,7 +155,7 @@
 </div>
 
 {#if openSeries}
-  <SeriesDetail {acc} item={openSeries} onclose={() => (openSeries = null)}
+  <SeriesDetail {provider} item={openSeries} onclose={() => (openSeries = null)}
     onplay={(title, url) => (playing = { title, url, kind: 'movie' })} />
 {/if}
 

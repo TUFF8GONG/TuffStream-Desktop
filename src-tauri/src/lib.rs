@@ -29,6 +29,17 @@ async fn xtream_call(
 }
 
 #[tauri::command]
+async fn http_json(
+    state: tauri::State<'_, AppState>,
+    method: String,
+    url: String,
+    headers: Option<HashMap<String, String>>,
+    body: Option<serde_json::Value>,
+) -> Result<serde_json::Value, String> {
+    xtream::http_json(&state.client, &method, &url, headers.unwrap_or_default(), body).await
+}
+
+#[tauri::command]
 fn proxy_base(state: tauri::State<'_, AppState>) -> String {
     state.proxy_base.clone()
 }
@@ -37,7 +48,7 @@ pub fn run() {
     let base = tauri::async_runtime::block_on(proxy::start()).expect("proxy failed to start");
     tauri::Builder::default()
         .manage(AppState { client: xtream::api_client(), proxy_base: base })
-        .invoke_handler(tauri::generate_handler![xtream_call, proxy_base])
+        .invoke_handler(tauri::generate_handler![xtream_call, http_json, proxy_base])
         .run(tauri::generate_context!())
         .expect("error while running TuffStream Desktop");
 }
