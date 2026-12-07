@@ -62,6 +62,28 @@
     if (video) { video.removeAttribute('src'); video.load(); }
   }
 
+  /** Dosya akışı oynamıyorsa nedenini toplar: tarayıcı durumu + sunucunun verdiği yanıt başlıkları. */
+  async function diagnose(b: string) {
+    if (!video) return;
+    const parts: string[] = [];
+    const ext = (url.split('?')[0].match(/\.([a-z0-9]{2,4})$/i) || [])[1] || '?';
+    parts.push(`.${ext}`);
+    parts.push(`rs${video.readyState}/ns${video.networkState}`);
+    if (video.error) parts.push(`err${video.error.code}`);
+    if (video.readyState >= 1) parts.push(`${video.videoWidth}x${video.videoHeight}`);
+    try {
+      const ac = new AbortController();
+      const to = setTimeout(() => ac.abort(), 6000);
+      const r = await fetch(viaProxy(b, url), { headers: { Range: 'bytes=0-1' }, signal: ac.signal });
+      clearTimeout(to);
+      parts.push(`HTTP ${r.status}`, (r.headers.get('content-type') ?? '?').split(';')[0],
+        r.headers.get('content-range') ? 'range✓' : 'range✗');
+      r.body?.cancel();
+    } catch { parts.push('probe✗'); }
+    if (video.readyState >= 1 && video.videoWidth === 0) parts.push('video-codec?');
+    detail = parts.join(' ');
+  }
+
   function fail() {
     clearTimeout(startTimer);
     error = t(
@@ -94,7 +116,9 @@
       const isHls = /\.m3u8(\?|$)/i.test(url);
       if (kind !== 'live' && !isHls) {
         video.src = viaProxy(b, url);
-        video.onerror = fail;
+        video.onerror = async () => { await diagnose(b); fail(); };
+        // Dosya (film/bölüm) açılmazsa sonsuz dönmesin: 20 sn içinde oynamazsa nedenini göster
+        startTimer = setTimeout(async () => { if (!playingOk) { await diagnose(b); fail(); } }, 20000);
         await video.play().catch(() => {});
         return;
       }
@@ -191,7 +215,7 @@
     </div>
     <div class="stage">
       <!-- svelte-ignore a11y_media_has_caption -->
-      <video bind:this={video} controls autoplay playsinline onplaying={onPlaying} onwaiting={() => (buffering = true)} oncanplay={() => (buffering = false)} onvolumechange={saveVol}
+      <video bind:this={video} controls={!buffering || !!error} autoplay playsinline onplaying={onPlaying} onwaiting={() => (buffering = true)} onseeking={() => (buffering = true)} onseeked={() => (buffering = false)} oncanplay={() => (buffering = false)} onvolumechange={saveVol}
         onended={() => kind === 'live' && reconnectOrFail()}></video>
       {#if buffering && !error}<div class="buf"><span class="ring big"></span></div>{/if}
       {#if error}<div class="err glass">{error}</div>{/if}

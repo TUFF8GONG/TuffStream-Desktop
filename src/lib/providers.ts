@@ -3,7 +3,7 @@ import { call, deviceId, episodeUrl, httpJson, jfHeaders, liveUrl, movieUrl, ori
 /** Oynatma kaynağı: düz adres ya da (Jellyfin gibi) önce sunucudan hazırlanan adres + kapatılınca çağrılacak temizlik. */
 export type Resolved = { url: string; stop?: () => void };
 export type Source = string | (() => Promise<Resolved>);
-export type Item = { id: string; name: string; image?: string; cats: string[]; raw: any };
+export type Item = { id: string; name: string; image?: string; cats: string[]; added: number; raw: any };
 export type Cat = { id: string; name: string };
 export type Episode = { id: string; title: string; num: string; duration?: string; url: Source };
 export type Season = { key: string; eps: Episode[] };
@@ -41,6 +41,7 @@ function xtream(acc: Account): Provider {
         name: String(x.name ?? ''),
         image: x.stream_icon || x.cover || undefined,
         cats: [String(x.category_id)],
+        added: (Number(x.added) || 0) * 1000,
         raw: x
       }));
       return { cats, items };
@@ -150,14 +151,14 @@ function jellyfin(acc: Account): Provider {
     async load(kind) {
       const r = await get(`/Users/${acc.userId}/Items`, {
         IncludeItemTypes: kind === 'series' ? 'Series' : 'Movie',
-        Recursive: 'true', Fields: 'Genres', SortBy: 'SortName', SortOrder: 'Ascending',
+        Recursive: 'true', Fields: 'Genres,DateCreated', SortBy: 'SortName', SortOrder: 'Ascending',
         EnableImageTypes: 'Primary'
       });
       const list: any[] = r?.Items ?? [];
       const items: Item[] = list.map((x) => ({
         id: String(x.Id), name: String(x.Name ?? ''),
         image: x.ImageTags?.Primary ? image(x.Id) : undefined,
-        cats: x.Genres ?? [], raw: x
+        cats: x.Genres ?? [], added: Date.parse(x.DateCreated ?? '') || 0, raw: x
       }));
       const genres = [...new Set(items.flatMap((i) => i.cats))].sort((a, b) => a.localeCompare(b));
       return { cats: genres.map((g) => ({ id: g, name: g })), items };

@@ -13,7 +13,12 @@ export const app = $state({
   accounts: load<Account[]>('accounts', []),
   activeId: load<string | null>('active', null),
   theme: load<string>('theme', 'purple'),
-  reduceGlass: load<boolean>('reduce', false)
+  reduceGlass: load<boolean>('reduce', false),
+  /** Sabitlenen kategoriler: "hesapId:sekme" -> kategori kimlikleri */
+  pins: load<Record<string, string[]>>('pins', {}),
+  /** Hesap başına açılış sekmesi */
+  defTab: load<Record<string, string>>('deftab', {}),
+  sort: load<'' | 'az' | 'new'>('sort', '')
 });
 
 export function persist() {
@@ -22,6 +27,9 @@ export function persist() {
     localStorage.setItem('active', JSON.stringify(app.activeId));
     localStorage.setItem('theme', JSON.stringify(app.theme));
     localStorage.setItem('reduce', JSON.stringify(app.reduceGlass));
+    localStorage.setItem('pins', JSON.stringify(app.pins));
+    localStorage.setItem('deftab', JSON.stringify(app.defTab));
+    localStorage.setItem('sort', JSON.stringify(app.sort));
   } catch {}
 }
 

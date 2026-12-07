@@ -6,13 +6,16 @@
   import Player from './Player.svelte';
   import SeriesDetail from './SeriesDetail.svelte';
   import Loading from './Loading.svelte';
+  import { smooth } from './smooth';
 
   let { acc, onadd, onremove }: { acc: Account; onadd: () => void; onremove: () => void } = $props();
 
   // Hesap değişince App.svelte bu bileşeni yeniden kurar ({#key}); ilk değer yeterli
   // svelte-ignore state_referenced_locally
   const provider = makeProvider(acc);
-  let kind = $state<Kind>(provider.tabs[0]);
+  // svelte-ignore state_referenced_locally
+  const saved = app.defTab[acc.id] as Kind | undefined;
+  let kind = $state<Kind>(saved && provider.tabs.includes(saved) ? saved : provider.tabs[0]);
   let cats = $state<Cat[]>([]);
   let items = $state<Item[]>([]);
   let catId = $state<string>('');
@@ -27,7 +30,14 @@
   let openSeries = $state<Item | null>(null);
   let sentinel: HTMLElement | undefined = $state();
 
-  const cache = new Map<string, { cats: Cat[]; items: Item[] }>();
+  // Aynı sekme için tek istek: hızlı sekme değişiminde yarım kalan yükleme tekrar başlatılmaz
+  const pend = new Map<Kind, Promise<{ cats: Cat[]; items: Item[] }>>();
+  function fetchKind(k: Kind) {
+    let p = pend.get(k);
+    if (!p) { p = provider.load(k); pend.set(k, p); p.catch(() => pend.delete(k)); }
+    return p;
+  }
+  let seq = 0;
   const label: Record<Kind, string> = {
     live: t('Canlı TV', 'Live TV'), movie: t('Filmler', 'Movies'), series: t('Diziler', 'Series')
   };
@@ -39,24 +49,43 @@
     query = '';
     limit = 120;
     error = '';
-    const hit = cache.get(k);
-    if (hit) { cats = hit.cats; items = hit.items; return; }
+    const my = ++seq;
+    cats = []; items = [];   // önceki sekmenin listesi asla görünmesin
     loading = true;
     try {
-      const r = await provider.load(k);
+      const r = await fetchKind(k);
+      if (my !== seq) return;   // bu arada başka sekmeye geçildi
       cats = r.cats; items = r.items;
-      cache.set(k, r);
     } catch (e) {
+      if (my !== seq) return;
       error = String(e instanceof Error ? e.message : e);
-      cats = []; items = [];
     } finally {
-      loading = false;
+      if (my === seq) loading = false;
     }
   }
 
+  /* ---- Sabitlenen kategoriler (en üstte) ---- */
+  const pinKey = () => `${acc.id}:${kind}`;
+  let pinned = $derived(app.pins[`${acc.id}:${kind}`] ?? []);
+  let sortedCats = $derived.by(() => {
+    const p = pinned;
+    const top = p.map((id) => cats.find((c) => c.id === id)).filter((c): c is Cat => !!c);
+    return [...top, ...cats.filter((c) => !p.includes(c.id))];
+  });
+  function togglePin(id: string) {
+    const cur = app.pins[pinKey()] ?? [];
+    app.pins[pinKey()] = cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id];
+    persist();
+  }
+  function setDefault(k: Kind) { app.defTab[acc.id] = k; persist(); }
+  function setSort(s: 'az' | 'new') { app.sort = app.sort === s ? '' : s; persist(); }
+
   let shown = $derived.by(() => {
     const q = query.trim().toLowerCase();
-    return items.filter((i) => (!catId || i.cats.includes(catId)) && (!q || i.name.toLowerCase().includes(q)));
+    const f = items.filter((i) => (!catId || i.cats.includes(catId)) && (!q || i.name.toLowerCase().includes(q)));
+    if (app.sort === 'az') return [...f].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
+    if (app.sort === 'new') return [...f].sort((a, b) => (b.added - a.added) || ((Number(b.id) || 0) - (Number(a.id) || 0)));
+    return f;
   });
 
   /** Kaynağı hazırlar (Jellyfin'de sunucudan oynatma bilgisi alınır) ve oynatıcıyı açar. */
@@ -128,6 +157,12 @@
             <input type="checkbox" bind:checked={app.reduceGlass} />
             {t('Cam efektini azalt (daha hafif)', 'Reduce glass (lighter)')}
           </label>
+          <div class="muted small">{t('Açılış sekmesi', 'Start tab')}</div>
+          <div class="defs">
+            {#each provider.tabs as k}
+              <button class="chip" class:on={(app.defTab[acc.id] ?? provider.tabs[0]) === k} onclick={() => setDefault(k)}>{label[k]}</button>
+            {/each}
+          </div>
           <hr />
           {#each app.accounts as a}
             <button class="item" class:on={a.id === acc.id}
@@ -143,16 +178,24 @@
   </header>
 
   <main>
-    <aside class="glass cats">
+    <aside class="glass cats" use:smooth>
       <button class="cat" class:on={catId === ''} onclick={() => (catId = '')}>{t('Tümü', 'All')}</button>
-      {#each cats as c}
-        <button class="cat" class:on={catId === c.id} onclick={() => (catId = c.id)}>
-          {c.name}
-        </button>
+      {#each sortedCats as c (c.id)}
+        <div class="catrow" class:on={catId === c.id}>
+          <button class="cat" onclick={() => (catId = c.id)}>{c.name}</button>
+          <button class="pin" class:pinned={pinned.includes(c.id)} aria-label={t('Sabitle', 'Pin')}
+            title={pinned.includes(c.id) ? t('Sabitlemeyi kaldır', 'Unpin') : t('En üste sabitle', 'Pin to top')}
+            onclick={() => togglePin(c.id)}>{pinned.includes(c.id) ? '★' : '☆'}</button>
+        </div>
       {/each}
     </aside>
 
-    <section class="list">
+    <div class="right">
+    <div class="tools">
+      <button class="chip" class:on={app.sort === 'az'} onclick={() => setSort('az')}>A–Z</button>
+      <button class="chip" class:on={app.sort === 'new'} onclick={() => setSort('new')}>{t('Yeni', 'New')}</button>
+    </div>
+    <section class="list" use:smooth>
       {#if loading}
         <Loading posters={kind !== 'live'} />
       {:else if error}
@@ -176,6 +219,7 @@
         <div bind:this={sentinel} style="height:1px"></div>
       {/if}
     </section>
+    </div>
   </main>
 </div>
 
@@ -215,11 +259,21 @@
   .danger { color: #fca5a5; }
   main { flex: 1; min-height: 0; display: flex; gap: 12px; }
   .cats { width: 230px; padding: 8px; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
-  .cat { text-align: left; padding: 8px 12px; border-radius: 10px; color: var(--text); opacity: .88; }
-  .cat:hover, .cat.on { opacity: 1; }
-  .cat:hover { background: rgba(255,255,255,.08); }
-  .cat.on { background: color-mix(in srgb, var(--accent) 40%, transparent); color: var(--text); }
-  .list { flex: 1; overflow-y: auto; padding-right: 4px; }
+  .catrow { display: flex; align-items: center; border-radius: 10px; }
+  .catrow:hover { background: rgba(255,255,255,.08); }
+  .catrow.on { background: color-mix(in srgb, var(--accent) 40%, transparent); }
+  .cat { flex: 1; min-width: 0; text-align: left; padding: 8px 4px 8px 12px; color: var(--text); opacity: .88; }
+  .catrow:hover .cat, .catrow.on .cat { opacity: 1; }
+  .pin { padding: 4px 10px; color: var(--muted); opacity: 0; font-size: 15px; }
+  .catrow:hover .pin, .pin.pinned { opacity: 1; }
+  .pin.pinned { color: #fbbf24; }
+  .right { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+  .tools { display: flex; gap: 6px; }
+  .defs { display: flex; gap: 6px; flex-wrap: wrap; }
+  .chip { padding: 5px 14px; border-radius: 999px; font-weight: 700; font-size: 13px; color: var(--text); background: rgba(255,255,255,.08); }
+  .chip:hover { background: rgba(255,255,255,.16); }
+  .chip.on { background: color-mix(in srgb, var(--accent) 50%, transparent); box-shadow: inset 0 1px 0 rgba(255,255,255,.3); }
+  .list { flex: 1; min-height: 0; overflow-y: auto; padding-right: 4px; }
   .pad { padding: 24px; }
   .err { color: #fca5a5; }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 10px; }
