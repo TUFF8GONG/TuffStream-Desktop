@@ -1,10 +1,10 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { proxyBase, viaProxy, t } from './api';
-  import type { Item, Provider, SeriesData } from './providers';
+  import type { Item, Provider, SeriesData, Source } from './providers';
 
   let { provider, item, onplay, onclose }: {
-    provider: Provider; item: Item; onplay: (title: string, url: string) => void; onclose: () => void;
+    provider: Provider; item: Item; onplay: (title: string, url: Source) => void; onclose: () => void;
   } = $props();
 
   let loading = $state(true);
@@ -29,7 +29,7 @@
   let eps = $derived(data.seasons.find((s) => s.key === season)?.eps ?? []);
   const cover = $derived(item.image || data.cover);
 
-  function play(ep: { num: string; title: string; url: string }) {
+  function play(ep: { num: string; title: string; url: Source }) {
     onplay(`${item.name} · S${season}E${ep.num}${ep.title ? ' · ' + ep.title : ''}`, ep.url);
   }
 </script>

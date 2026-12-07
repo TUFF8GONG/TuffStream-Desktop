@@ -9,6 +9,8 @@
   type Mode = 'hls' | 'ts';
   let video: HTMLVideoElement | undefined = $state();
   let error = $state('');
+  let detail = $state('');
+  let buffering = $state(true);
   let mode = $state<Mode>('hls');
   let hls: Hls | null = null;
   let ts: any = null;
@@ -65,7 +67,7 @@
     error = t(
       'Bu akış oynatılamadı. Sunucu yanıt vermiyor ya da biçim (codec) bu sistemde desteklenmiyor olabilir.',
       'This stream could not be played. The server may not respond, or the codec is not supported on this system.'
-    );
+    ) + (detail ? `  [${detail}]` : '');
   }
 
   /** Canlı yayında bu biçim olmadıysa diğerini dener; ikisi de olmazsa hata gösterir. */
@@ -82,6 +84,8 @@
     stop();
     mode = m;
     error = '';
+    detail = '';
+    buffering = true;
     playingOk = false;
     stalled = 0; lastTime = -1;
     const b = await proxyBase();
@@ -111,7 +115,7 @@
           }
         );
         ts.attachMediaElement(video);
-        ts.on(mpegts.Events.ERROR, () => reconnectOrFail());
+        ts.on(mpegts.Events.ERROR, (type: string, det: string) => { detail = `${type}/${det}`; reconnectOrFail(); });
         ts.load();
         await ts.play();
       } else {
@@ -121,9 +125,14 @@
           await video.play().catch(() => {});
         } else if (Hls.isSupported()) {
           netRetries = 0; mediaRetries = 0;
-          hls = new Hls({ lowLatencyMode: false });
+          hls = new Hls({
+            lowLatencyMode: false,
+            // Jellyfin dönüştürmeyi başlatana kadar bekleyebilir
+            manifestLoadingTimeOut: 60000, levelLoadingTimeOut: 60000, fragLoadingTimeOut: 60000
+          });
           hls.on(Hls.Events.ERROR, (_e, d) => {
             if (!d.fatal) return;
+            detail = `${d.type}/${d.details}${d.response?.code ? ' ' + d.response.code : ''}`;
             if (d.type === Hls.ErrorTypes.NETWORK_ERROR && netRetries++ < 2) hls?.startLoad();
             else if (d.type === Hls.ErrorTypes.MEDIA_ERROR && mediaRetries++ < 1) hls?.recoverMediaError();
             else failover();
@@ -145,6 +154,7 @@
 
   function onPlaying() {
     playingOk = true;
+    buffering = false;
     clearTimeout(startTimer);
     error = '';
     if (kind === 'live') fmtSet(mode);
@@ -181,8 +191,9 @@
     </div>
     <div class="stage">
       <!-- svelte-ignore a11y_media_has_caption -->
-      <video bind:this={video} controls autoplay playsinline onplaying={onPlaying} onvolumechange={saveVol}
+      <video bind:this={video} controls autoplay playsinline onplaying={onPlaying} onwaiting={() => (buffering = true)} oncanplay={() => (buffering = false)} onvolumechange={saveVol}
         onended={() => kind === 'live' && reconnectOrFail()}></video>
+      {#if buffering && !error}<div class="buf"><span class="ring big"></span></div>{/if}
       {#if error}<div class="err glass">{error}</div>{/if}
     </div>
   </div>
@@ -197,5 +208,7 @@
   .small { padding: 6px 14px; }
   .stage { position: relative; background: #000; border-radius: 12px; overflow: hidden; aspect-ratio: 16 / 9; width: 100%; max-height: calc(100dvh - 130px); min-height: 0; }
   video { width: 100%; height: 100%; display: block; background: #000; object-fit: contain; }
+  .buf { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
+  .big { width: 46px; height: 46px; border-width: 4px; }
   .err { position: absolute; left: 12px; right: 12px; bottom: 56px; padding: 12px 14px; font-size: 14px; }
 </style>

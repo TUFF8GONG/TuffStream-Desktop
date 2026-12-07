@@ -83,7 +83,7 @@ export async function loginXtream(acc: Account): Promise<Account> {
   return { ...acc, type: 'xtream', server: b };
 }
 
-function deviceId(): string {
+export function deviceId(): string {
   try {
     let d = localStorage.getItem('devid');
     if (!d) { d = crypto.randomUUID(); localStorage.setItem('devid', d); }
@@ -93,7 +93,7 @@ function deviceId(): string {
 
 export function jfHeaders(token?: string, variant: 'emby' | 'auth' | 'both' = 'both'): Record<string, string> {
   const v =
-    `MediaBrowser Client="TuffStream Desktop", Device="Desktop", DeviceId="${deviceId()}", Version="0.1.4"` +
+    `MediaBrowser Client="TuffStream Desktop", Device="Desktop", DeviceId="${deviceId()}", Version="0.1.5"` +
     (token ? `, Token="${token}"` : '');
   if (variant === 'auth') return { Authorization: v };
   if (variant === 'emby') return { 'X-Emby-Authorization': v };

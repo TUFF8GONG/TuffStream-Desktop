@@ -1,8 +1,11 @@
-import { call, episodeUrl, httpJson, jfHeaders, liveUrl, movieUrl, origin, t, type Account, type Kind } from './api';
+import { call, deviceId, episodeUrl, httpJson, jfHeaders, liveUrl, movieUrl, origin, t, type Account, type Kind } from './api';
 
+/** Oynatma kaynağı: düz adres ya da (Jellyfin gibi) önce sunucudan hazırlanan adres + kapatılınca çağrılacak temizlik. */
+export type Resolved = { url: string; stop?: () => void };
+export type Source = string | (() => Promise<Resolved>);
 export type Item = { id: string; name: string; image?: string; cats: string[]; raw: any };
 export type Cat = { id: string; name: string };
-export type Episode = { id: string; title: string; num: string; duration?: string; url: string };
+export type Episode = { id: string; title: string; num: string; duration?: string; url: Source };
 export type Season = { key: string; eps: Episode[] };
 export type SeriesData = { plot?: string; meta?: string; cover?: string; seasons: Season[] };
 
@@ -10,8 +13,10 @@ export interface Provider {
   tabs: Kind[];
   load(kind: Kind): Promise<{ cats: Cat[]; items: Item[] }>;
   /** Canlı yayın ve film için oynatma adresi. */
-  url(kind: Kind, item: Item): string;
+  url(kind: Kind, item: Item): Source;
   series(item: Item): Promise<SeriesData>;
+  /** Hesap silinirken sunucudaki oturumu kapatır (varsa). */
+  logout?(): Promise<void>;
 }
 
 export function makeProvider(acc: Account): Provider {
@@ -80,14 +85,65 @@ function jellyfin(acc: Account): Provider {
     httpJson('GET', `${o}${path}?${new URLSearchParams(q)}`, jfHeaders(acc.token));
   const image = (id: string) =>
     `${o}/Items/${id}/Images/Primary?maxWidth=360&quality=85&api_key=${encodeURIComponent(acc.token ?? '')}`;
-  /** Sunucu içeriği dönüştürüp HLS verir: tarayıcının açamadığı codec'ler de oynar. */
-  const hls = (id: string) =>
+  const token = acc.token ?? '';
+  /** Yedek: PlaybackInfo alınamazsa doğrudan HLS adresi. */
+  const hlsFallback = (id: string) =>
     `${o}/Videos/${id}/master.m3u8?` +
     new URLSearchParams({
-      MediaSourceId: id, VideoCodec: 'h264', AudioCodec: 'aac,mp3', TranscodingMaxAudioChannels: '2',
+      DeviceId: deviceId(), MediaSourceId: id, VideoCodec: 'h264', AudioCodec: 'aac,mp3', TranscodingMaxAudioChannels: '2',
       SegmentContainer: 'ts', MinSegments: '1', BreakOnNonKeyFrames: 'true',
-      PlaySessionId: crypto.randomUUID().replace(/-/g, ''), api_key: acc.token ?? ''
+      PlaySessionId: crypto.randomUUID().replace(/-/g, ''), api_key: token
     });
+
+  /** Tarayıcıda oynayacak profil: her şey H.264/AAC HLS'ye dönüştürülür (HEVC, MKV, AC3 vb. dahil). */
+  const profile = {
+    Name: 'TuffStream Desktop', MaxStreamingBitrate: 120000000,
+    DirectPlayProfiles: [],
+    TranscodingProfiles: [{
+      Container: 'ts', Type: 'Video', AudioCodec: 'aac,mp3', VideoCodec: 'h264', Context: 'Streaming',
+      Protocol: 'hls', MaxAudioChannels: '2', MinSegments: '1', BreakOnNonKeyFrames: true
+    }],
+    CodecProfiles: [], SubtitleProfiles: [{ Format: 'vtt', Method: 'External' }]
+  };
+
+  /** Oturumu kapatır ve sunucudaki dönüştürmeyi durdurur (yoksa sunucu bir süre çalışmaya devam eder). */
+  async function stopPlayback(id: string, msId: string, playSession: string) {
+    const h = jfHeaders(token);
+    await httpJson('POST', `${o}/Sessions/Playing/Stopped`, h, {
+      ItemId: id, MediaSourceId: msId, PlaySessionId: playSession, PositionTicks: 0
+    }).catch(() => {});
+    await httpJson('DELETE', `${o}/Videos/ActiveEncodings?${new URLSearchParams({ deviceId: deviceId(), playSessionId: playSession })}`, h)
+      .catch(() => {});
+  }
+
+  const resolve = (id: string): Source => async () => {
+    try {
+      const info = await httpJson(
+        'POST',
+        `${o}/Items/${id}/PlaybackInfo?${new URLSearchParams({
+          UserId: acc.userId ?? '', StartTimeTicks: '0', IsPlayback: 'true', AutoOpenLiveStream: 'true',
+          MaxStreamingBitrate: '120000000'
+        })}`,
+        jfHeaders(token),
+        { DeviceProfile: profile }
+      );
+      const ms = info?.MediaSources?.[0];
+      if (!ms) throw new Error('no media source');
+      const msId = String(ms.Id ?? id);
+      const ps = String(info?.PlaySessionId ?? crypto.randomUUID().replace(/-/g, ''));
+      let url: string;
+      const rel: string | undefined = ms.TranscodingUrl;
+      if (rel) {
+        url = /^https?:/i.test(rel) ? rel : o + (rel.startsWith('/') ? '' : '/') + rel;
+        if (!/api_key=/i.test(url)) url += (url.includes('?') ? '&' : '?') + 'api_key=' + encodeURIComponent(token);
+      } else {
+        url = `${o}/Videos/${id}/stream?static=true&MediaSourceId=${msId}&api_key=${encodeURIComponent(token)}`;
+      }
+      return { url, stop: () => void stopPlayback(id, msId, ps) };
+    } catch {
+      return { url: hlsFallback(id) };
+    }
+  };
 
   return {
     tabs: ['movie', 'series'],
@@ -107,7 +163,10 @@ function jellyfin(acc: Account): Provider {
       return { cats: genres.map((g) => ({ id: g, name: g })), items };
     },
     url(_kind, item) {
-      return hls(item.id);
+      return resolve(item.id);
+    },
+    async logout() {
+      await httpJson('POST', `${o}/Sessions/Logout`, jfHeaders(token)).catch(() => {});
     },
     async series(item) {
       const [d, eps] = await Promise.all([
@@ -121,7 +180,7 @@ function jellyfin(acc: Account): Provider {
         const list = by.get(s) ?? [];
         list.push({
           id: String(e.Id), title: String(e.Name ?? ''), num: String(e.IndexNumber ?? ''),
-          duration: mins ? `${mins} ${t('dk', 'min')}` : undefined, url: hls(e.Id)
+          duration: mins ? `${mins} ${t('dk', 'min')}` : undefined, url: resolve(String(e.Id))
         });
         by.set(s, list);
       }

@@ -1,8 +1,8 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, onDestroy } from 'svelte';
   import { app, persist } from './store.svelte';
   import { proxyBase, viaProxy, t, type Account, type Kind } from './api';
-  import { makeProvider, type Cat, type Item } from './providers';
+  import { makeProvider, type Cat, type Item, type Source } from './providers';
   import Player from './Player.svelte';
   import SeriesDetail from './SeriesDetail.svelte';
   import Loading from './Loading.svelte';
@@ -21,7 +21,8 @@
   let loading = $state(false);
   let error = $state('');
   let base = $state('');
-  let playing = $state<{ title: string; url: string; kind: Kind } | null>(null);
+  let playing = $state<{ title: string; url: string; kind: Kind; stop?: () => void } | null>(null);
+  let busy = $state(false);
   let menu = $state(false);
   let openSeries = $state<Item | null>(null);
   let sentinel: HTMLElement | undefined = $state();
@@ -58,10 +59,34 @@
     return items.filter((i) => (!catId || i.cats.includes(catId)) && (!q || i.name.toLowerCase().includes(q)));
   });
 
+  /** Kaynağı hazırlar (Jellyfin'de sunucudan oynatma bilgisi alınır) ve oynatıcıyı açar. */
+  async function begin(title: string, src: Source, k: Kind) {
+    if (busy) return;
+    busy = true;
+    error = '';
+    try {
+      const r = typeof src === 'string' ? { url: src } : await src();
+      closePlayer();
+      playing = { title, url: r.url, kind: k, stop: (r as { stop?: () => void }).stop };
+    } catch (e) {
+      error = String(e instanceof Error ? e.message : e);
+    } finally {
+      busy = false;
+    }
+  }
+
+  /** Oynatıcıyı kapatır; Jellyfin'e "durdu" bildirilir ve dönüştürme sonlandırılır. */
+  function closePlayer() {
+    try { playing?.stop?.(); } catch {}
+    playing = null;
+  }
+
   function play(i: Item) {
     if (kind === 'series') { openSeries = i; return; }
-    playing = { title: i.name, url: provider.url(kind, i), kind };
+    begin(i.name, provider.url(kind, i), kind);
   }
+
+  onDestroy(() => { try { playing?.stop?.(); } catch {} });
 
   onMount(() => {
     proxyBase().then((b) => (base = b));
@@ -111,7 +136,7 @@
             </button>
           {/each}
           <button class="item" onclick={() => { menu = false; onadd(); }}>＋ {t('Hesap ekle', 'Add account')}</button>
-          <button class="item danger" onclick={() => { menu = false; onremove(); }}>{t('Bu hesabı sil', 'Remove this account')}</button>
+          <button class="item danger" onclick={() => { menu = false; provider.logout?.().catch(() => {}); onremove(); }}>{t('Bu hesabı sil', 'Remove this account')}</button>
         </div>
       {/if}
     </div>
@@ -154,16 +179,21 @@
   </main>
 </div>
 
+{#if busy}
+  <div class="glass busy"><span class="ring"></span> {t('Hazırlanıyor…', 'Preparing…')}</div>
+{/if}
+
 {#if openSeries}
   <SeriesDetail {provider} item={openSeries} onclose={() => (openSeries = null)}
-    onplay={(title, url) => (playing = { title, url, kind: 'movie' })} />
+    onplay={(title, url) => begin(title, url, 'movie')} />
 {/if}
 
 {#if playing}
-  <Player title={playing.title} url={playing.url} kind={playing.kind} onclose={() => (playing = null)} />
+  <Player title={playing.title} url={playing.url} kind={playing.kind} onclose={closePlayer} />
 {/if}
 
 <style>
+  .busy { position: fixed; left: 50%; bottom: 36px; transform: translateX(-50%); z-index: 60; display: flex; align-items: center; gap: 12px; padding: 12px 22px; border-radius: 999px; font-weight: 700; background: color-mix(in srgb, var(--solid) 92%, transparent); }
   .app { height: 100%; display: flex; flex-direction: column; padding: 14px; gap: 12px; }
   .bar { display: flex; align-items: center; gap: 14px; padding: 8px 12px; position: relative; z-index: 5; }
   .tabs { display: flex; gap: 4px; }
