@@ -3,5 +3,5 @@
   "identifier": "default",
   "description": "Ana pencere izinleri",
   "windows": ["main"],
-  "permissions": ["core:default"]
+  "permissions": ["core:default", "core:window:allow-destroy", "core:window:allow-close"]
 }

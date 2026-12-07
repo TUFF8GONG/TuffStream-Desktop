@@ -1,7 +1,7 @@
 import { call, deviceId, episodeUrl, httpJson, jfHeaders, liveUrl, movieUrl, origin, t, type Account, type Kind } from './api';
 
 /** Oynatma kaynağı: düz adres ya da (Jellyfin gibi) önce sunucudan hazırlanan adres + kapatılınca çağrılacak temizlik. */
-export type Resolved = { url: string; stop?: () => void };
+export type Resolved = { url: string; stop?: () => Promise<void> | void };
 export type Source = string | (() => Promise<Resolved>);
 export type Item = { id: string; name: string; image?: string; cats: string[]; added: number; raw: any };
 export type Cat = { id: string; name: string };
@@ -140,7 +140,7 @@ function jellyfin(acc: Account): Provider {
       } else {
         url = `${o}/Videos/${id}/stream?static=true&MediaSourceId=${msId}&api_key=${encodeURIComponent(token)}`;
       }
-      return { url, stop: () => void stopPlayback(id, msId, ps) };
+      return { url, stop: () => stopPlayback(id, msId, ps) };
     } catch {
       return { url: hlsFallback(id) };
     }

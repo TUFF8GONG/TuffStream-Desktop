@@ -93,7 +93,7 @@ export function deviceId(): string {
 
 export function jfHeaders(token?: string, variant: 'emby' | 'auth' | 'both' = 'both'): Record<string, string> {
   const v =
-    `MediaBrowser Client="TuffStream Desktop", Device="Desktop", DeviceId="${deviceId()}", Version="0.1.7"` +
+    `MediaBrowser Client="TuffStream Desktop", Device="Desktop", DeviceId="${deviceId()}", Version="0.1.8"` +
     (token ? `, Token="${token}"` : '');
   if (variant === 'auth') return { Authorization: v };
   if (variant === 'emby') return { 'X-Emby-Authorization': v };
@@ -110,7 +110,7 @@ export async function loginJellyfin(acc: Account): Promise<Account> {
         return await httpJson('POST', `${b}/Users/AuthenticateByName`, jfHeaders(undefined, variant), body);
       } catch (e) {
         err = e;
-        if (/^HTTP 401|^HTTP 403/.test(String(e))) throw wrongLogin();
+        if (/^HTTP 401/.test(String(e))) throw wrongLogin();
         if (!/^HTTP 400/.test(String(e))) throw e;
       }
     }

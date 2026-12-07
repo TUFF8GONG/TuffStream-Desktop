@@ -7,8 +7,9 @@
   import SeriesDetail from './SeriesDetail.svelte';
   import Loading from './Loading.svelte';
   import { smooth } from './smooth';
+  import { playback } from './session';
 
-  let { acc, onadd, onremove }: { acc: Account; onadd: () => void; onremove: () => void } = $props();
+  let { acc, onadd, onremove, onexpired }: { acc: Account; onadd: () => void; onremove: () => void; onexpired: () => void } = $props();
 
   // Hesap değişince App.svelte bu bileşeni yeniden kurar ({#key}); ilk değer yeterli
   // svelte-ignore state_referenced_locally
@@ -24,7 +25,7 @@
   let loading = $state(false);
   let error = $state('');
   let base = $state('');
-  let playing = $state<{ title: string; url: string; kind: Kind; stop?: () => void } | null>(null);
+  let playing = $state<{ title: string; url: string; kind: Kind; stop?: () => Promise<void> | void } | null>(null);
   let busy = $state(false);
   let menu = $state(false);
   let openSeries = $state<Item | null>(null);
@@ -59,6 +60,8 @@
     } catch (e) {
       if (my !== seq) return;
       error = String(e instanceof Error ? e.message : e);
+      // Jellyfin anahtarı geçersizse (başka yerden çıkış yapıldı) otomatik yeniden giriş
+      if (acc.type === 'jellyfin' && /HTTP 401/.test(error)) onexpired();
     } finally {
       if (my === seq) loading = false;
     }
@@ -96,7 +99,8 @@
     try {
       const r = typeof src === 'string' ? { url: src } : await src();
       closePlayer();
-      playing = { title, url: r.url, kind: k, stop: (r as { stop?: () => void }).stop };
+      playing = { title, url: r.url, kind: k, stop: (r as { stop?: () => Promise<void> | void }).stop };
+      playback.stop = playing.stop ?? null;
     } catch (e) {
       error = String(e instanceof Error ? e.message : e);
     } finally {
@@ -106,8 +110,9 @@
 
   /** Oynatıcıyı kapatır; Jellyfin'e "durdu" bildirilir ve dönüştürme sonlandırılır. */
   function closePlayer() {
-    try { playing?.stop?.(); } catch {}
+    try { void playing?.stop?.(); } catch {}
     playing = null;
+    playback.stop = null;
   }
 
   function play(i: Item) {
@@ -115,7 +120,7 @@
     begin(i.name, provider.url(kind, i), kind);
   }
 
-  onDestroy(() => { try { playing?.stop?.(); } catch {} });
+  onDestroy(() => { try { void playing?.stop?.(); } catch {} });
 
   onMount(() => {
     proxyBase().then((b) => (base = b));
