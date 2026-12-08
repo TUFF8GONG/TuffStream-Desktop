@@ -3,7 +3,7 @@
   import { app, active, persist, removeAccount } from './lib/store.svelte';
   import { t, loginJellyfin, type Account } from './lib/api';
   import { installCloseHandler } from './lib/session';
-  import { initDownloads } from './lib/downloads.svelte';
+  import { initDownloads } from './lib/dlstore.svelte';
   import { checkUpdate } from './lib/updater.svelte';
   import UpdateBanner from './lib/UpdateBanner.svelte';
   import { applyDir } from './lib/i18n';

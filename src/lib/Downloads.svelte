@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { t } from './api';
-  import { dls, chooseDir, resetDir, openFolder, pause, resume, remove, show, verify, fmtBytes, ensureDir, type DlItem } from './downloads.svelte';
+  import { dls, chooseDir, resetDir, openFolder, pause, resume, remove, show, verify, fmtBytes, ensureDir, type DlItem } from './dlstore.svelte';
 
   let { onclose, onplay }: { onclose: () => void; onplay: (it: DlItem) => void } = $props();
 

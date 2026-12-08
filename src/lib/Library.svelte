@@ -13,7 +13,7 @@
   import Downloads from './Downloads.svelte';
   import Imdb from './Imdb.svelte';
   import { upd, checkUpdate } from './updater.svelte';
-  import { dls, enqueue, activeCount, type DlItem } from './downloads.svelte';
+  import { dls, enqueue, activeCount, type DlItem } from './dlstore.svelte';
   import { channelKeywords, findChannelCategory } from './football';
 
   let { acc, onadd, onremove, onexpired }: { acc: Account; onadd: () => void; onremove: () => void; onexpired: () => void } = $props();
