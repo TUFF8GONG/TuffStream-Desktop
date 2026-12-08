@@ -72,6 +72,7 @@ jobs:
           args: ${{ matrix.args }}
 
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: TuffStream-Desktop-${{ matrix.os }}
           if-no-files-found: ignore
@@ -81,3 +82,6 @@ jobs:
             src-tauri/target/release/bundle/**/*.rpm
             src-tauri/target/release/bundle/**/*.AppImage
             src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
+            src-tauri/target/universal-apple-darwin/release/bundle/macos/*.tar.gz
+            src-tauri/target/universal-apple-darwin/release/bundle/macos/*.sig
+            src-tauri/target/release/bundle/**/*.sig
