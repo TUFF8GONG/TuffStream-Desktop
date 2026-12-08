@@ -265,13 +265,27 @@
     const online = () => { if (kind === 'live' && !restartTimer && !playingOk) { fails = 0; void start(mode); } else if (kind === 'live') stalledMs = Math.max(stalledMs, 6000); };
     document.addEventListener('visibilitychange', wake);
     window.addEventListener('online', online);
-    const k = (e: KeyboardEvent) => e.key === 'Escape' && onclose();
+    const k = (e: KeyboardEvent) => e.key === 'Escape' && !document.fullscreenElement && onclose();
     window.addEventListener('keydown', k);
     return () => {
       window.removeEventListener('keydown', k);
       document.removeEventListener('visibilitychange', wake);
       window.removeEventListener('online', online);
     };
+  });
+  // Tam ekran: <video> yerine kapsayıcı (stage) tam ekran yapılır; 4K'da donanım video katmanı
+  // sistem imlecinin üstüne çıktığı için imleci kendimiz (yazılım imleci) çiziyoruz.
+  let stage = $state<HTMLDivElement>();
+  let isFs = $state(false);
+  let cx = $state(-100), cy = $state(-100);
+  function toggleFs() {
+    if (document.fullscreenElement) void document.exitFullscreen();
+    else void stage?.requestFullscreen?.().catch(() => {});
+  }
+  $effect(() => {
+    const f = () => { isFs = !!document.fullscreenElement; };
+    document.addEventListener('fullscreenchange', f);
+    return () => { document.removeEventListener('fullscreenchange', f); if (document.fullscreenElement) void document.exitFullscreen(); };
   });
   onDestroy(() => { clearInterval(watchdog); clearTimeout(restartTimer); clearTimeout(codecTimer); worker?.terminate(); stop(); });
 </script>
@@ -284,17 +298,19 @@
         <button class="btn pill small" class:primary={mode === 'hls'} onclick={() => manual('hls')}>HLS</button>
         <button class="btn pill small" class:primary={mode === 'ts'} onclick={() => manual('ts')}>TS</button>
       {/if}
+      <button class="btn pill small" onclick={toggleFs}>⛶</button>
       <button class="btn pill small" onclick={onclose}>✕</button>
     </div>
-    <div class="stage">
+    <div class="stage" class:fs={isFs} bind:this={stage} role="presentation" onmousemove={(e) => { if (isFs) { cx = e.clientX; cy = e.clientY; } }} ondblclick={toggleFs}>
       <!-- svelte-ignore a11y_media_has_caption -->
-      <video bind:this={video} controls={!buffering || !!error} autoplay playsinline onplaying={onPlaying} onwaiting={() => (buffering = true)} onseeking={() => (buffering = true)} onseeked={() => (buffering = false)} oncanplay={() => (buffering = false)} onvolumechange={saveVol} onpause={() => (pausedAt = Date.now())} onplay={onPlay}
+      <video bind:this={video} controlslist="nofullscreen" disablepictureinpicture controls={!buffering || !!error} autoplay playsinline onplaying={onPlaying} onwaiting={() => (buffering = true)} onseeking={() => (buffering = true)} onseeked={() => (buffering = false)} oncanplay={() => (buffering = false)} onvolumechange={saveVol} onpause={() => (pausedAt = Date.now())} onplay={onPlay}
         onerror={() => { if (kind === 'live' && video?.currentSrc) scheduleRestart('media-error'); }}
         onended={() => kind === 'live' && reconnectOrFail()}></video>
       {#if buffering && !error}<div class="buf"><span class="ring big"></span></div>{/if}
       {#if codecWarn}<div class="warn glass">{t('Video codec\'i (muhtemelen HEVC/H.265) bu sistemde desteklenmiyor, bu yüzden yalnızca ses çalıyor. Windows\'ta Microsoft Store\'dan "HEVC Video Uzantıları"nı yükleyip uygulamayı yeniden başlat.', 'The video codec (likely HEVC/H.265) is not supported on this system, so only audio plays. On Windows, install "HEVC Video Extensions" from the Microsoft Store and restart the app.')}</div>{/if}
       {#if status}<div class="rec glass">{status}{detail ? ` [${detail}]` : ''}</div>{/if}
       {#if error}<div class="err glass">{error}</div>{/if}
+      {#if isFs}<svg class="cur" style="transform: translate({cx}px, {cy}px)" width="22" height="22" viewBox="0 0 22 22"><path d="M2 1 L2 17 L6.5 13 L9.5 20 L12.5 18.7 L9.6 12 L15.5 12 Z" fill="#fff" stroke="#000" stroke-width="1.4" stroke-linejoin="round"/></svg>{/if}
     </div>
   </div>
 </div>
@@ -307,6 +323,9 @@
   .title { flex: 1; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .small { padding: 6px 14px; }
   .stage { position: relative; background: #000; border-radius: 12px; overflow: hidden; aspect-ratio: 16 / 9; width: 100%; max-height: calc(100dvh - 130px); min-height: 0; }
+  .stage.fs { max-height: none; aspect-ratio: auto; border-radius: 0; width: 100vw; height: 100vh; cursor: none; }
+  .stage.fs :global(video) { cursor: none; }
+  .cur { position: fixed; left: 0; top: 0; pointer-events: none; z-index: 2147483647; will-change: transform; }
   video { width: 100%; height: 100%; display: block; background: #000; object-fit: contain; }
   .buf { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
   .big { width: 46px; height: 46px; border-width: 4px; }
