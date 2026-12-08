@@ -8,7 +8,8 @@
   let { onclose, onchannel }: { onclose: () => void; onchannel: ((ch: string) => void) | null } = $props();
 
   let cfg = $state({ league: fb.settings.league, clubs: [...fb.settings.clubs], sports: [...fb.settings.sports] });
-  const country = fb.settings.country;
+  let country = $state(fb.settings.country);
+  let region = $state(fb.settings.region);
   let offset = $state(0);
   let matches = $state<Match[]>([]);
   let other = $state<Match[]>([]);
@@ -68,6 +69,14 @@
     return side === 'h' ? h > a : a > h;
   };
 
+  function setRegion(r: string) {
+    region = r;
+    fb.settings.region = r;
+    country = r === 'auto' ? fb.detectCountry() : r;
+    fb.settings.country = country;
+    cfg.league = fb.defaultLeague(country);   // bölgeye uygun ana lig
+  }
+  const rname = (c: string) => { try { return new Intl.DisplayNames([langCode()], { type: 'region' }).of(c) ?? c; } catch { return c; } };
   function persistCfg() { fb.settings.league = cfg.league; fb.settings.clubs = [...cfg.clubs]; fb.settings.sports = [...cfg.sports]; fb.saveSettings(); }
   function toggle(list: string[], v: string) { return list.includes(v) ? list.filter((x) => x !== v) : [...list, v]; }
   function addClub() { const c = custom.trim(); if (c && !cfg.clubs.includes(c)) cfg.clubs = [...cfg.clubs, c]; custom = ''; }
@@ -159,6 +168,10 @@
       <h2>{t('Maç ayarları', 'Match settings')}</h2>
       <div class="body">
         <div class="muted sm">{t('Bölge: {0}', 'Region: {0}', regionName())}</div>
+        <select value={region} onchange={(e) => setRegion(e.currentTarget.value)}>
+          <option value="auto">{t('Sistem varsayılanı', 'System default')}</option>
+          {#each fb.regions as r}<option value={r}>{rname(r)}</option>{/each}
+        </select>
         <h5>{t('Ana lig', 'Main league')}</h5>
         {#each fb.leagues as l}
           <label class="rd"><input type="radio" name="lg" checked={cfg.league === l.slug} onchange={() => (cfg.league = l.slug)} /> {l.name}</label>

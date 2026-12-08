@@ -2,9 +2,11 @@
   import { onMount } from 'svelte';
   import { proxyBase, viaProxy, t } from './api';
   import type { Item, Provider, SeriesData, Source } from './providers';
+  import Imdb from './Imdb.svelte';
 
-  let { provider, item, onplay, onclose }: {
-    provider: Provider; item: Item; onplay: (title: string, url: Source) => void; onclose: () => void;
+  let { provider, item, onplay, ondl, onclose }: {
+    provider: Provider; item: Item; onplay: (title: string, url: Source) => void;
+    ondl: (list: { title: string; url: string; stem: string }[]) => void; onclose: () => void;
   } = $props();
 
   let loading = $state(true);
@@ -29,6 +31,12 @@
   let eps = $derived(data.seasons.find((s) => s.key === season)?.eps ?? []);
   const cover = $derived(item.image || data.cover);
 
+  const p2 = (s: string) => s.padStart(2, '0');
+  const dlEntry = (ep: { num: string; title: string; dl?: string }) =>
+    ep.dl ? { title: `${item.name} · S${season}E${ep.num}${ep.title ? ' · ' + ep.title : ''}`, url: ep.dl, stem: `${item.name} S${p2(season)}E${p2(ep.num)}${ep.title ? ' - ' + ep.title : ''}` } : null;
+  const dlOne = (ep: { num: string; title: string; dl?: string }) => { const e = dlEntry(ep); if (e) ondl([e]); };
+  const dlSeason = () => ondl(eps.map(dlEntry).filter((e): e is NonNullable<typeof e> => !!e));
+
   function play(ep: { num: string; title: string; url: Source }) {
     onplay(`${item.name} · S${season}E${ep.num}${ep.title ? ' · ' + ep.title : ''}`, ep.url);
   }
@@ -39,7 +47,7 @@
     <div class="head">
       {#if cover && base}<img alt="" src={viaProxy(base, cover)} onerror={(e) => ((e.currentTarget as HTMLImageElement).style.display = 'none')} />{/if}
       <div class="meta">
-        <h2>{item.name}</h2>
+        <h2>{item.name} <Imdb {item} kind="series" big /></h2>
         {#if data.plot}<p class="plot">{data.plot}</p>{/if}
         {#if data.meta}<p class="muted">{data.meta}</p>{/if}
       </div>
@@ -58,13 +66,17 @@
           </button>
         {/each}
       </div>
+      {#if eps.some((e) => e.dl)}
+        <div class="seasonact"><button class="btn pill sm" onclick={dlSeason}>⬇ {t('Sezonu indir', 'Download season')}</button></div>
+      {/if}
       <div class="eps">
         {#each eps as ep (ep.id)}
-          <button class="ep" onclick={() => play(ep)}>
+          <div class="ep" role="button" tabindex="0" onclick={() => play(ep)} onkeydown={(e) => e.key === 'Enter' && play(ep)}>
             <span class="num">{ep.num}</span>
             <span class="t">{ep.title || `${t('Bölüm', 'Episode')} ${ep.num}`}</span>
             {#if ep.duration}<span class="muted">{ep.duration}</span>{/if}
-          </button>
+            {#if ep.dl}<button class="epdl" title={t('İndir', 'Download')} aria-label={t('İndir', 'Download')} onclick={(e) => { e.stopPropagation(); dlOne(ep); }}>⬇</button>{/if}
+          </div>
         {/each}
       </div>
     {/if}
@@ -87,7 +99,11 @@
   .eps { overflow-y: auto; display: flex; flex-direction: column; gap: 6px; min-height: 0; flex: 1 1 auto; }
   .head, .seasons { flex: none; }
   .load { display: flex; align-items: center; gap: 12px; }
-  .ep { display: flex; gap: 12px; align-items: center; padding: 10px 12px; border-radius: 12px; text-align: left; background: rgba(255,255,255,.07); }
+  .seasonact { flex: none; }
+  .btn.sm { padding: 6px 14px; font-size: 13px; }
+  .epdl { width: 30px; height: 30px; border-radius: 50%; background: rgba(255,255,255,.1); }
+  .epdl:hover { background: var(--accent); color: #111; }
+  .ep { cursor: pointer; display: flex; gap: 12px; align-items: center; padding: 10px 12px; border-radius: 12px; text-align: left; background: rgba(255,255,255,.07); }
   .ep:hover { background: rgba(255,255,255,.15); }
   .num { width: 30px; text-align: center; color: var(--accent); font-weight: 700; }
   .t { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }

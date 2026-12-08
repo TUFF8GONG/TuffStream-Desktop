@@ -3,6 +3,9 @@
   import { app, active, persist, removeAccount } from './lib/store.svelte';
   import { t, loginJellyfin, type Account } from './lib/api';
   import { installCloseHandler } from './lib/session';
+  import { initDownloads } from './lib/downloads.svelte';
+  import { checkUpdate } from './lib/updater.svelte';
+  import UpdateBanner from './lib/UpdateBanner.svelte';
   import { applyDir } from './lib/i18n';
   import Login from './lib/Login.svelte';
   import Library from './lib/Library.svelte';
@@ -15,7 +18,12 @@
   let lastRelogin = 0;
 
   applyDir();
-  onMount(installCloseHandler);
+  onMount(() => {
+    installCloseHandler();
+    void initDownloads();
+    const tm = setTimeout(() => void checkUpdate(true), 4000);   // açılışta sessiz denetim
+    return () => clearTimeout(tm);
+  });
 
   $effect(() => {
     document.documentElement.dataset.theme = app.theme;
@@ -51,6 +59,8 @@
     signErr = '';
   }
 </script>
+
+<UpdateBanner />
 
 {#if !acc || adding}
   <Login oncancel={acc ? () => (adding = false) : undefined} ondone={() => (adding = false)} />

@@ -3,9 +3,9 @@ import { call, deviceId, episodeUrl, httpJson, jfHeaders, liveUrl, movieUrl, ori
 /** Oynatma kaynağı: düz adres ya da (Jellyfin gibi) önce sunucudan hazırlanan adres + kapatılınca çağrılacak temizlik. */
 export type Resolved = { url: string; stop?: () => Promise<void> | void };
 export type Source = string | (() => Promise<Resolved>);
-export type Item = { id: string; name: string; image?: string; cats: string[]; added: number; raw: any };
+export type Item = { id: string; name: string; image?: string; cats: string[]; added: number; imdb?: string; raw: any };
 export type Cat = { id: string; name: string };
-export type Episode = { id: string; title: string; num: string; duration?: string; url: Source };
+export type Episode = { id: string; title: string; num: string; duration?: string; url: Source; dl?: string };
 export type Season = { key: string; eps: Episode[] };
 export type SeriesData = { plot?: string; meta?: string; cover?: string; seasons: Season[] };
 
@@ -15,6 +15,8 @@ export interface Provider {
   /** Canlı yayın ve film için oynatma adresi. */
   url(kind: Kind, item: Item): Source;
   series(item: Item): Promise<SeriesData>;
+  /** İndirilebilir doğrudan dosya adresi (canlı yayın için yok). */
+  dl?(kind: Kind, item: Item): string | null;
   /** Hesap silinirken sunucudaki oturumu kapatır (varsa). */
   logout?(): Promise<void>;
 }
@@ -51,6 +53,9 @@ function xtream(acc: Account): Provider {
         ? liveUrl(acc, item.id)
         : movieUrl(acc, item.id, item.raw.container_extension);
     },
+    dl(kind, item) {
+      return kind === 'movie' ? movieUrl(acc, item.id, item.raw.container_extension) : null;
+    },
     async series(item) {
       const r = await call(acc, 'get_series_info', { series_id: item.id });
       const info = r?.info ?? {};
@@ -72,7 +77,8 @@ function xtream(acc: Account): Provider {
               title: String(ep.title ?? ''),
               num: String(ep.episode_num ?? ''),
               duration: ep.info?.duration,
-              url: episodeUrl(acc, ep.id, ep.container_extension)
+              url: episodeUrl(acc, ep.id, ep.container_extension),
+              dl: episodeUrl(acc, ep.id, ep.container_extension)
             }))
           }))
       };
@@ -117,6 +123,9 @@ function jellyfin(acc: Account): Provider {
       .catch(() => {});
   }
 
+  /** Özgün dosyayı indirir (sunucuda indirme izni gerekir). */
+  const downloadUrl = (id: string) => `${o}/Items/${id}/Download?api_key=${encodeURIComponent(token)}`;
+
   const resolve = (id: string): Source => async () => {
     try {
       const info = await httpJson(
@@ -151,20 +160,23 @@ function jellyfin(acc: Account): Provider {
     async load(kind) {
       const r = await get(`/Users/${acc.userId}/Items`, {
         IncludeItemTypes: kind === 'series' ? 'Series' : 'Movie',
-        Recursive: 'true', Fields: 'Genres,DateCreated', SortBy: 'SortName', SortOrder: 'Ascending',
+        Recursive: 'true', Fields: 'Genres,DateCreated,ProviderIds', SortBy: 'SortName', SortOrder: 'Ascending',
         EnableImageTypes: 'Primary'
       });
       const list: any[] = r?.Items ?? [];
       const items: Item[] = list.map((x) => ({
         id: String(x.Id), name: String(x.Name ?? ''),
         image: x.ImageTags?.Primary ? image(x.Id) : undefined,
-        cats: x.Genres ?? [], added: Date.parse(x.DateCreated ?? '') || 0, raw: x
+        cats: x.Genres ?? [], added: Date.parse(x.DateCreated ?? '') || 0, imdb: x.ProviderIds?.Imdb || undefined, raw: x
       }));
       const genres = [...new Set(items.flatMap((i) => i.cats))].sort((a, b) => a.localeCompare(b));
       return { cats: genres.map((g) => ({ id: g, name: g })), items };
     },
     url(_kind, item) {
       return resolve(item.id);
+    },
+    dl(kind, item) {
+      return kind === 'movie' ? downloadUrl(item.id) : null;
     },
     async logout() {
       await httpJson('POST', `${o}/Sessions/Logout`, jfHeaders(token)).catch(() => {});
@@ -181,7 +193,7 @@ function jellyfin(acc: Account): Provider {
         const list = by.get(s) ?? [];
         list.push({
           id: String(e.Id), title: String(e.Name ?? ''), num: String(e.IndexNumber ?? ''),
-          duration: mins ? `${mins} ${t('dk', 'min')}` : undefined, url: resolve(String(e.Id))
+          duration: mins ? `${mins} ${t('dk', 'min')}` : undefined, url: resolve(String(e.Id)), dl: downloadUrl(String(e.Id))
         });
         by.set(s, list);
       }

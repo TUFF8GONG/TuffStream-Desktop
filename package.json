@@ -1,7 +1,7 @@
 {
   "name": "tuffstream-desktop",
   "private": true,
-  "version": "0.1.12",
+  "version": "0.1.16",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -11,6 +11,9 @@
   },
   "dependencies": {
     "@tauri-apps/api": "^2.0.0",
+    "@tauri-apps/plugin-dialog": "^2.9.0",
+    "@tauri-apps/plugin-process": "^2.4.0",
+    "@tauri-apps/plugin-updater": "^2.14.1",
     "hls.js": "^1.5.0",
     "mpegts.js": "^1.7.3"
   },

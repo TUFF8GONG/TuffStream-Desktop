@@ -10,6 +10,10 @@
   import { playback } from './session';
   import { LANGS, langPref, setLang } from './i18n';
   import FootballView from './FootballView.svelte';
+  import Downloads from './Downloads.svelte';
+  import Imdb from './Imdb.svelte';
+  import { upd, checkUpdate } from './updater.svelte';
+  import { dls, enqueue, activeCount, type DlItem } from './downloads.svelte';
   import { channelKeywords, findChannelCategory } from './football';
 
   let { acc, onadd, onremove, onexpired }: { acc: Account; onadd: () => void; onremove: () => void; onexpired: () => void } = $props();
@@ -28,10 +32,15 @@
   let loading = $state(false);
   let error = $state('');
   let base = $state('');
-  let playing = $state<{ title: string; url: string; kind: Kind; stop?: () => Promise<void> | void } | null>(null);
+  let playing = $state<{ title: string; url: string; kind: Kind; local?: boolean; stop?: () => Promise<void> | void } | null>(null);
   let busy = $state(false);
   let menu = $state(false);
   let showFootball = $state(false);
+  let showDownloads = $state(false);
+  let toast = $state('');
+  let toastT: ReturnType<typeof setTimeout> | undefined;
+  const flash = (m: string) => { toast = m; clearTimeout(toastT); toastT = setTimeout(() => (toast = ''), 2500); };
+  let dlActive = $derived(dls.items.filter((i) => i.status === 'downloading' || i.status === 'queued').length);
   let openSeries = $state<Item | null>(null);
   let sentinel: HTMLElement | undefined = $state();
 
@@ -140,6 +149,25 @@
     playback.stop = null;
   }
 
+  /** Filmi indirme sırasına ekler. */
+  async function download(i: Item) {
+    const url = provider.dl?.(kind, i);
+    if (!url) return;
+    flash((await enqueue(i.name, url, i.name)) ? t('İndirmeye eklendi', 'Added to downloads') : t('Zaten indirmelerde', 'Already in downloads'));
+  }
+  /** Dizi bölümlerini (tek ya da bir sezon) sıraya ekler. */
+  async function downloadMany(list: { title: string; url: string; stem: string }[]) {
+    let added = 0;
+    for (const e of list) if (await enqueue(e.title, e.url, e.stem)) added++;
+    flash(added ? t('İndirmeye eklendi', 'Added to downloads') : t('Zaten indirmelerde', 'Already in downloads'));
+  }
+  /** İndirilmiş dosyayı uygulama içinde oynatır. */
+  function playLocal(it: DlItem) {
+    if (!it.path) return;
+    closePlayer();
+    playing = { title: it.title, url: it.path, kind: 'movie', local: true };
+  }
+
   function play(i: Item) {
     if (kind === 'series') { openSeries = i; return; }
     begin(i.name, provider.url(kind, i), kind);
@@ -171,6 +199,7 @@
         <button class="tab" class:on={kind === k} onclick={() => load(k)}>{label[k]}</button>
       {/each}
     </div>
+    <button class="btn pill refresh dlbtn" title={t('İndirmeler', 'Downloads')} aria-label={t('İndirmeler', 'Downloads')} onclick={() => (showDownloads = true)}>⬇{#if dlActive}<span class="badge">{dlActive}</span>{/if}</button>
     <button class="btn pill refresh" title={t('Maçlar', 'Matches')} aria-label={t('Maçlar', 'Matches')} onclick={() => (showFootball = true)}>🏆</button>
     <button class="btn pill refresh" title={t('Yenile', 'Refresh')} aria-label={t('Yenile', 'Refresh')} disabled={loading} onclick={refresh}>⟳</button>
     <input class="search pill" placeholder={t('Ara…', 'Search…')} bind:value={query} />
@@ -195,6 +224,10 @@
               <button class="chip" class:on={(app.defTab[acc.id] ?? provider.tabs[0]) === k} onclick={() => setDefault(k)}>{label[k]}</button>
             {/each}
           </div>
+          <button class="chip updchk" disabled={upd.state === 'checking'} onclick={() => checkUpdate(false)}>
+            ⟳ {upd.state === 'checking' ? t('Denetleniyor…', 'Checking…') : t('Güncellemeleri denetle', 'Check for updates')}
+          </button>
+          {#if upd.state === 'uptodate'}<div class="muted small">{t('En güncel sürümü kullanıyorsun', 'You are on the latest version')}</div>{/if}
           <div class="muted small">{t('Dil', 'Language')}</div>
           <select class="lang" value={langPref()} onchange={(e) => setLang(e.currentTarget.value)}>
             <option value="system">{t('Sistem varsayılanı', 'System default')}</option>
@@ -247,7 +280,7 @@
       {:else}
         <div class="grid fade-in" class:posters={kind !== 'live'}>
           {#each shown.slice(0, limit) as i (i.id)}
-            <button class="glass row" onclick={() => play(i)}>
+            <div class="glass row" role="button" tabindex="0" onclick={() => play(i)} onkeydown={(e) => e.key === 'Enter' && play(i)}>
               {#if i.image && base}
                 <img loading="lazy" alt="" src={viaProxy(base, i.image)}
                   onerror={(e) => ((e.currentTarget as HTMLImageElement).style.visibility = 'hidden')} />
@@ -255,7 +288,13 @@
                 <span class="ph"></span>
               {/if}
               <span class="name">{i.name}</span>
-            </button>
+              {#if kind !== 'live'}
+                <span class="imdbpos"><Imdb item={i} {kind} /></span>
+                {#if kind === 'movie' && provider.dl}
+                  <button class="dlb" title={t('İndir', 'Download')} aria-label={t('İndir', 'Download')} onclick={(e) => { e.stopPropagation(); void download(i); }}>⬇</button>
+                {/if}
+              {/if}
+            </div>
           {/each}
         </div>
         <div bind:this={sentinel} style="height:1px"></div>
@@ -273,16 +312,30 @@
   <FootballView onclose={() => (showFootball = false)} onchannel={provider.tabs.includes('live') ? jumpToChannel : null} />
 {/if}
 
+{#if showDownloads}
+  <Downloads onclose={() => (showDownloads = false)} onplay={(it) => { showDownloads = false; playLocal(it); }} />
+{/if}
+
+{#if toast}<div class="glass toast">{toast}</div>{/if}
+
 {#if openSeries}
-  <SeriesDetail {provider} item={openSeries} onclose={() => (openSeries = null)}
+  <SeriesDetail {provider} item={openSeries} ondl={downloadMany} onclose={() => (openSeries = null)}
     onplay={(title, url) => begin(title, url, 'movie')} />
 {/if}
 
 {#if playing}
-  <Player title={playing.title} url={playing.url} kind={playing.kind} onclose={closePlayer} />
+  <Player title={playing.title} url={playing.url} kind={playing.kind} local={playing.local} onclose={closePlayer} />
 {/if}
 
 <style>
+  .dlbtn { position: relative; }
+  .badge { position: absolute; top: -4px; right: -4px; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 999px; background: var(--accent); color: #111; font-size: 11px; font-weight: 800; display: grid; place-items: center; }
+  .toast { position: fixed; left: 50%; bottom: 36px; transform: translateX(-50%); z-index: 70; padding: 10px 20px; border-radius: 999px; font-weight: 700; background: color-mix(in srgb, var(--solid) 94%, transparent); }
+  .row { position: relative; cursor: pointer; }
+  .imdbpos { position: absolute; top: 18px; left: 18px; }
+  .dlb { position: absolute; right: 16px; bottom: 56px; width: 32px; height: 32px; border-radius: 50%; background: rgba(0,0,0,.6); font-size: 15px; opacity: 0; transition: opacity .15s; }
+  .row:hover .dlb, .dlb:focus-visible { opacity: 1; }
+  .dlb:hover { background: var(--accent); color: #111; }
   .busy { position: fixed; left: 50%; bottom: 36px; transform: translateX(-50%); z-index: 60; display: flex; align-items: center; gap: 12px; padding: 12px 22px; border-radius: 999px; font-weight: 700; background: color-mix(in srgb, var(--solid) 92%, transparent); }
   .app { height: 100%; display: flex; flex-direction: column; padding: 14px; gap: 12px; }
   .bar { display: flex; align-items: center; gap: 14px; padding: 8px 12px; position: relative; z-index: 5; }
@@ -312,6 +365,7 @@
   .catrow:hover .cat, .catrow.on .cat { opacity: 1; }
   .refresh { padding: 8px 14px; font-size: 18px; line-height: 1; }
   .lang { width: 100%; }
+  .updchk { align-self: flex-start; }
   .pin.def { padding-right: 2px; }
   .catrow:hover .pin.def, .pin.def.pinned { color: var(--accent); }
   .pin { padding: 4px 8px; color: var(--muted); opacity: 0; font-size: 15px; }

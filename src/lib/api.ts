@@ -44,6 +44,8 @@ export async function proxyBase(): Promise<string> {
   return (base ??= await invoke<string>('proxy_base'));
 }
 export const viaProxy = (b: string, url: string) => `${b}/p?u=${encodeURIComponent(url)}`;
+/** İndirilmiş yerel video dosyası (yerel ara sunucudan, Range destekli). */
+export const fileUrl = (b: string, path: string) => `${b}/f?p=${encodeURIComponent(path)}`;
 
 const enc = encodeURIComponent;
 export const liveUrl = (a: Account, id: string | number, ext = 'm3u8') =>
@@ -92,7 +94,7 @@ export function deviceId(): string {
 
 export function jfHeaders(token?: string, variant: 'emby' | 'auth' | 'both' = 'both'): Record<string, string> {
   const v =
-    `MediaBrowser Client="TuffStream Desktop", Device="Desktop", DeviceId="${deviceId()}", Version="0.1.12"` +
+    `MediaBrowser Client="TuffStream Desktop", Device="Desktop", DeviceId="${deviceId()}", Version="0.1.16"` +
     (token ? `, Token="${token}"` : '');
   if (variant === 'auth') return { Authorization: v };
   if (variant === 'emby') return { 'X-Emby-Authorization': v };

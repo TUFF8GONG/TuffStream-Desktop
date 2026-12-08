@@ -68,6 +68,8 @@ export const defaultSports = sports.map((s) => s.key);
 
 /** Bölge: tarayıcı dili/bölgesinden ("tr-TR" -> TR); yoksa dile göre tahmin. */
 export function detectCountry(): string {
+  // Saat dilimi Türkiye ise (Windows dili İngilizce olsa bile) bölge TR
+  try { if (Intl.DateTimeFormat().resolvedOptions().timeZone === 'Europe/Istanbul') return 'TR'; } catch { /* yoksay */ }
   const parts = (navigator.language || '').split('-');
   if (parts.length > 1 && parts[1].length === 2) return parts[1].toUpperCase();
   const m: Record<string, string> = { tr: 'TR', es: 'ES', de: 'DE', fr: 'FR', it: 'IT', pt: 'PT', nl: 'NL', ja: 'JP', ko: 'KR', ar: 'SA', ru: 'RU', en: 'GB' };
@@ -374,14 +376,19 @@ async function fetchEuroleague(sp: Sport, start: number, end: number): Promise<M
 
 /* ---- Ayarlar (yerel kayıt) ---- */
 function ls<T>(k: string, def: T): T { try { const v = localStorage.getItem(k); return v ? (JSON.parse(v) as T) : def; } catch { return def; } }
+/** Seçilebilir bölgeler (yayıncı eşlemesi ve varsayılan lig için) */
+export const regions = ['TR', 'GB', 'ES', 'DE', 'IT', 'FR', 'NL', 'PT', 'BE', 'BR', 'AR', 'US', 'MX'];
+const regionPref = ls<string>('fb_region', 'auto');
 export const settings = {
-  country: detectCountry(),
-  league: ls<string | null>('fb_league', null) ?? defaultLeague(detectCountry()),
+  region: regionPref,
+  country: regionPref !== 'auto' ? regionPref : detectCountry(),
+  league: ls<string | null>('fb_league', null) ?? defaultLeague(regionPref !== 'auto' ? regionPref : detectCountry()),
   clubs: ls<string[]>('fb_clubs', defaultClubs),
   sports: ls<string[]>('fb_sports', defaultSports)
 };
 export function saveSettings() {
   try {
+    localStorage.setItem('fb_region', JSON.stringify(settings.region));
     localStorage.setItem('fb_league', JSON.stringify(settings.league));
     localStorage.setItem('fb_clubs', JSON.stringify(settings.clubs));
     localStorage.setItem('fb_sports', JSON.stringify(settings.sports));

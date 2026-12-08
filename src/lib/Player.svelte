@@ -2,9 +2,9 @@
   import { onMount, onDestroy } from 'svelte';
   import Hls from 'hls.js';
   import mpegts from 'mpegts.js';
-  import { proxyBase, viaProxy, t, type Kind } from './api';
+  import { proxyBase, viaProxy, fileUrl, t, type Kind } from './api';
 
-  let { title, url, kind, onclose }: { title: string; url: string; kind: Kind; onclose: () => void } = $props();
+  let { title, url, kind, local = false, onclose }: { title: string; url: string; kind: Kind; local?: boolean; onclose: () => void } = $props();
 
   type Mode = 'hls' | 'ts';
   let video: HTMLVideoElement | undefined = $state();
@@ -28,6 +28,8 @@
   let lastTick = Date.now();
   let pausedAt = 0;
   let worker: Worker | null = null;
+  let codecTimer: ReturnType<typeof setTimeout> | undefined;
+  let codecWarn = $state(false);
   let netRetries = 0;
   let mediaRetries = 0;
 
@@ -81,7 +83,7 @@
     try {
       const ac = new AbortController();
       const to = setTimeout(() => ac.abort(), 6000);
-      const r = await fetch(viaProxy(b, url), { headers: { Range: 'bytes=0-1' }, signal: ac.signal });
+      const r = await fetch(local ? fileUrl(b, url) : viaProxy(b, url), { headers: { Range: 'bytes=0-1' }, signal: ac.signal });
       clearTimeout(to);
       parts.push(`HTTP ${r.status}`, (r.headers.get('content-type') ?? '?').split(';')[0],
         r.headers.get('content-range') ? 'range✓' : 'range✗');
@@ -132,6 +134,7 @@
   async function start(m: Mode) {
     if (!video) return;
     stop();
+    codecWarn = false;
     mode = m;
     error = '';
     if (kind !== 'live') detail = '';
@@ -141,9 +144,9 @@
     const b = await proxyBase();
     if (kind === 'live') startTimer = setTimeout(() => { if (!playingOk) scheduleRestart('start-timeout'); }, 15000);
     try {
-      const isHls = /\.m3u8(\?|$)/i.test(url);
+      const isHls = !local && /\.m3u8(\?|$)/i.test(url);
       if (kind !== 'live' && !isHls) {
-        video.src = viaProxy(b, url);
+        video.src = local ? fileUrl(b, url) : viaProxy(b, url);
         video.onerror = async () => { await diagnose(b); fail(); };
         // Dosya (film/bölüm) açılmazsa sonsuz dönmesin: 20 sn içinde oynamazsa nedenini göster
         startTimer = setTimeout(async () => { if (!playingOk) { await diagnose(b); fail(); } }, 20000);
@@ -204,7 +207,17 @@
     scheduleRestart(detail);
   }
 
+  /** Film/bölümde ses var ama görüntü çözülemiyorsa (ör. HEVC codec'i yüklü değil) kullanıcıyı bilgilendirir. */
+  function checkFrames() {
+    if (kind === 'live' || !video || video.paused) return;
+    const q = video.getVideoPlaybackQuality?.();
+    const noPicture = video.videoWidth === 0 || (q ? q.totalVideoFrames === 0 : false);
+    codecWarn = noPicture && video.currentTime > 1;
+  }
+
   function onPlaying() {
+    clearTimeout(codecTimer);
+    if (kind !== 'live') codecTimer = setTimeout(checkFrames, 4000);
     playingOk = true;
     buffering = false;
     clearTimeout(startTimer);
@@ -260,7 +273,7 @@
       window.removeEventListener('online', online);
     };
   });
-  onDestroy(() => { clearInterval(watchdog); clearTimeout(restartTimer); worker?.terminate(); stop(); });
+  onDestroy(() => { clearInterval(watchdog); clearTimeout(restartTimer); clearTimeout(codecTimer); worker?.terminate(); stop(); });
 </script>
 
 <div class="back" role="presentation" onkeydown={() => {}} onclick={onclose}>
@@ -279,6 +292,7 @@
         onerror={() => { if (kind === 'live' && video?.currentSrc) scheduleRestart('media-error'); }}
         onended={() => kind === 'live' && reconnectOrFail()}></video>
       {#if buffering && !error}<div class="buf"><span class="ring big"></span></div>{/if}
+      {#if codecWarn}<div class="warn glass">{t('Video codec\'i (muhtemelen HEVC/H.265) bu sistemde desteklenmiyor, bu yüzden yalnızca ses çalıyor. Windows\'ta Microsoft Store\'dan "HEVC Video Uzantıları"nı yükleyip uygulamayı yeniden başlat.', 'The video codec (likely HEVC/H.265) is not supported on this system, so only audio plays. On Windows, install "HEVC Video Extensions" from the Microsoft Store and restart the app.')}</div>{/if}
       {#if status}<div class="rec glass">{status}{detail ? ` [${detail}]` : ''}</div>{/if}
       {#if error}<div class="err glass">{error}</div>{/if}
     </div>
@@ -297,5 +311,6 @@
   .buf { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
   .big { width: 46px; height: 46px; border-width: 4px; }
   .rec { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); padding: 6px 14px; border-radius: 999px; font-size: 13px; font-weight: 700; max-width: calc(100% - 24px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: none; }
+  .warn { position: absolute; left: 12px; right: 12px; top: 12px; padding: 10px 14px; font-size: 14px; font-weight: 600; background: color-mix(in srgb, var(--solid) 92%, transparent); }
   .err { position: absolute; left: 12px; right: 12px; bottom: 56px; padding: 12px 14px; font-size: 14px; }
 </style>
