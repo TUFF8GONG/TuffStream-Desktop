@@ -15,7 +15,7 @@ jobs:
       matrix:
         include:
           - os: windows-latest
-            args: ""
+            args: "--bundles msi"
             rust_targets: ""
           - os: macos-latest
             args: "--target universal-apple-darwin"
@@ -48,14 +48,27 @@ jobs:
 
       - run: npm ci
 
+      - name: İmza anahtarı kontrolü
+        shell: bash
+        env:
+          K: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          if [ -z "$K" ]; then
+            echo "::error::TAURI_SIGNING_PRIVATE_KEY secret'ı boş ya da tanımsız. Repo > Settings > Secrets > Actions altında ekleyin (güncelleme imzası için gerekli)."
+            exit 1
+          fi
+
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
+          includeUpdaterJson: true
           tagName: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || '' }}
           releaseName: "TuffStream Desktop ${{ github.ref_name }}"
           releaseDraft: false
-          prerelease: true
+          prerelease: false
           args: ${{ matrix.args }}
 
       - uses: actions/upload-artifact@v4
@@ -64,7 +77,6 @@ jobs:
           if-no-files-found: ignore
           path: |
             src-tauri/target/release/bundle/**/*.msi
-            src-tauri/target/release/bundle/**/*.exe
             src-tauri/target/release/bundle/**/*.deb
             src-tauri/target/release/bundle/**/*.rpm
             src-tauri/target/release/bundle/**/*.AppImage
