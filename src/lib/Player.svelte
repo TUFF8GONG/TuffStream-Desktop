@@ -276,6 +276,26 @@
   // Tam ekran: <video> yerine kapsayıcı (stage) tam ekran yapılır; 4K'da donanım video katmanı
   // sistem imlecinin üstüne çıktığı için imleci kendimiz (yazılım imleci) çiziyoruz.
   let stage = $state<HTMLDivElement>();
+  let paused = $state(false), curT = $state(0), durT = $state(0), vol = $state(1), muted = $state(false), ui = $state(true);
+  let uiTimer: ReturnType<typeof setTimeout> | undefined;
+  function poke() {
+    ui = true; clearTimeout(uiTimer);
+    uiTimer = setTimeout(() => { if (!paused) ui = false; }, 2800);
+  }
+  function fmtT(x: number) {
+    if (!Number.isFinite(x) || x < 0) return '0:00';
+    const h = Math.floor(x / 3600), m = Math.floor((x % 3600) / 60), sec = Math.floor(x % 60);
+    return (h ? h + ':' + String(m).padStart(2, '0') : String(m)) + ':' + String(sec).padStart(2, '0');
+  }
+  function togglePlay() { if (!video) return; if (video.paused) void video.play().catch(() => {}); else video.pause(); }
+  $effect(() => {
+    const v = video; if (!v) return;
+    const sync = () => { paused = v.paused; curT = v.currentTime; durT = v.duration; vol = v.volume; muted = v.muted; };
+    const evs = ['timeupdate', 'durationchange', 'play', 'pause', 'volumechange', 'loadedmetadata'];
+    evs.forEach((e) => v.addEventListener(e, sync)); sync();
+    return () => evs.forEach((e) => v.removeEventListener(e, sync));
+  });
+  onDestroy(() => clearTimeout(uiTimer));
   let isFs = $state(false);
   let cx = $state(-100), cy = $state(-100);
   function toggleFs() {
@@ -301,16 +321,29 @@
       <button class="btn pill small" onclick={toggleFs}>⛶</button>
       <button class="btn pill small" onclick={onclose}>✕</button>
     </div>
-    <div class="stage" class:fs={isFs} bind:this={stage} role="presentation" onmousemove={(e) => { if (isFs) { cx = e.clientX; cy = e.clientY; } }} ondblclick={toggleFs}>
+    <div class="stage" class:fs={isFs} class:idle={isFs && !ui} bind:this={stage} role="presentation" onmousemove={(e) => { poke(); if (isFs) { cx = e.clientX; cy = e.clientY; } }} ondblclick={toggleFs}>
       <!-- svelte-ignore a11y_media_has_caption -->
-      <video bind:this={video} controlslist="nofullscreen" disablepictureinpicture controls={!buffering || !!error} autoplay playsinline onplaying={onPlaying} onwaiting={() => (buffering = true)} onseeking={() => (buffering = true)} onseeked={() => (buffering = false)} oncanplay={() => (buffering = false)} onvolumechange={saveVol} onpause={() => (pausedAt = Date.now())} onplay={onPlay}
+      <video bind:this={video} onclick={togglePlay} autoplay playsinline onplaying={onPlaying} onwaiting={() => (buffering = true)} onseeking={() => (buffering = true)} onseeked={() => (buffering = false)} oncanplay={() => (buffering = false)} onvolumechange={saveVol} onpause={() => (pausedAt = Date.now())} onplay={onPlay}
         onerror={() => { if (kind === 'live' && video?.currentSrc) scheduleRestart('media-error'); }}
         onended={() => kind === 'live' && reconnectOrFail()}></video>
       {#if buffering && !error}<div class="buf"><span class="ring big"></span></div>{/if}
       {#if codecWarn}<div class="warn glass">{t('Video codec\'i (muhtemelen HEVC/H.265) bu sistemde desteklenmiyor, bu yüzden yalnızca ses çalıyor. Windows\'ta Microsoft Store\'dan "HEVC Video Uzantıları"nı yükleyip uygulamayı yeniden başlat.', 'The video codec (likely HEVC/H.265) is not supported on this system, so only audio plays. On Windows, install "HEVC Video Extensions" from the Microsoft Store and restart the app.')}</div>{/if}
       {#if status}<div class="rec glass">{status}{detail ? ` [${detail}]` : ''}</div>{/if}
       {#if error}<div class="err glass">{error}</div>{/if}
-      {#if isFs}<svg class="cur" style="transform: translate({cx}px, {cy}px)" width="22" height="22" viewBox="0 0 22 22"><path d="M2 1 L2 17 L6.5 13 L9.5 20 L12.5 18.7 L9.6 12 L15.5 12 Z" fill="#fff" stroke="#000" stroke-width="1.4" stroke-linejoin="round"/></svg>{/if}
+      <div class="bar" class:hide={!ui && !paused} role="presentation" onclick={(e) => e.stopPropagation()} ondblclick={(e) => e.stopPropagation()}>
+        <button class="cb" onclick={togglePlay}>{paused ? '▶' : '❚❚'}</button>
+        {#if kind === 'live'}
+          <span class="live">● LIVE</span><span class="sp"></span>
+        {:else}
+          <span class="tm">{fmtT(curT)}</span>
+          <input class="seek" type="range" min="0" max={Number.isFinite(durT) && durT > 0 ? durT : 0} step="1" value={curT} oninput={(e) => { if (video) video.currentTime = +e.currentTarget.value; }} />
+          <span class="tm">{fmtT(durT)}</span>
+        {/if}
+        <button class="cb" onclick={() => { if (video) video.muted = !video.muted; }}>{muted || vol === 0 ? '🔇' : '🔊'}</button>
+        <input class="vol" type="range" min="0" max="1" step="0.05" value={muted ? 0 : vol} oninput={(e) => { if (video) { video.muted = false; video.volume = +e.currentTarget.value; } }} />
+        <button class="cb" onclick={toggleFs}>⛶</button>
+      </div>
+      {#if isFs}<svg class="cur" class:off={!ui} style="transform: translate({cx}px, {cy}px)" width="24" height="36" viewBox="0 0 12 18" shape-rendering="geometricPrecision"><path d="M0.8 0.8 V13.2 L3.6 10.6 L5.6 15.4 L7.5 14.6 L5.5 9.9 H9.4 Z" fill="#fff" stroke="#000" stroke-width="0.9" stroke-linejoin="round"/></svg>{/if}
     </div>
   </div>
 </div>
@@ -323,8 +356,19 @@
   .title { flex: 1; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .small { padding: 6px 14px; }
   .stage { position: relative; background: #000; border-radius: 12px; overflow: hidden; aspect-ratio: 16 / 9; width: 100%; max-height: calc(100dvh - 130px); min-height: 0; }
+  .stage.idle, .stage.idle :global(video) { cursor: none; }
+  .cur.off { opacity: 0; }
+  .bar { position: absolute; left: 0; right: 0; bottom: 0; display: flex; align-items: center; gap: 10px; padding: 26px 14px 10px; color: #fff; background: linear-gradient(transparent, rgba(0,0,0,.75)); z-index: 3; transition: opacity .2s; }
+  .bar.hide { opacity: 0; pointer-events: none; }
+  .cb { color: #fff; font-size: 16px; width: 34px; height: 30px; border-radius: 8px; flex: none; }
+  .cb:hover { background: rgba(255,255,255,.18); }
+  .tm, .live { font-size: 13px; font-variant-numeric: tabular-nums; flex: none; }
+  .live { font-weight: 700; color: #ff5d5d; }
+  .sp { flex: 1; }
+  .seek { flex: 1; min-width: 0; accent-color: #fff; }
+  .vol { width: 90px; flex: none; accent-color: #fff; }
   .stage.fs { max-height: none; aspect-ratio: auto; border-radius: 0; width: 100vw; height: 100vh; cursor: none; }
-  .stage.fs :global(video) { cursor: none; }
+  .stage.fs :global(video), .stage.fs .bar, .stage.fs .bar :global(*) { cursor: none; }
   .cur { position: fixed; left: 0; top: 0; pointer-events: none; z-index: 2147483647; will-change: transform; }
   video { width: 100%; height: 100%; display: block; background: #000; object-fit: contain; }
   .buf { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
