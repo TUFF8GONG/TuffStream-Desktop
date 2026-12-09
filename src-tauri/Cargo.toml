@@ -1,6 +1,6 @@
 [package]
 name = "tuffstream-desktop"
-version = "0.1.19"
+version = "1.0.0"
 description = "TuffStream Desktop"
 edition = "2021"
 

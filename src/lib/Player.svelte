@@ -340,10 +340,10 @@
           <span class="tm">{fmtT(durT)}</span>
         {/if}
         <button class="cb" onclick={() => { if (video) video.muted = !video.muted; }}>{muted || vol === 0 ? '🔇' : '🔊'}</button>
-        <input class="vol" type="range" min="0" max="1" step="0.05" value={muted ? 0 : vol} oninput={(e) => { if (video) { video.muted = false; video.volume = +e.currentTarget.value; } }} />
+        <input class="vol" type="range" min="0" max="1" step="0.01" value={muted ? 0 : vol} oninput={(e) => { if (video) { video.muted = false; video.volume = +e.currentTarget.value; } }} />
         <button class="cb" onclick={toggleFs}>⛶</button>
       </div>
-      {#if isFs}<svg class="cur" class:off={!ui} style="transform: translate({cx}px, {cy}px)" width="24" height="36" viewBox="0 0 12 18" shape-rendering="geometricPrecision"><path d="M0.8 0.8 V13.2 L3.6 10.6 L5.6 15.4 L7.5 14.6 L5.5 9.9 H9.4 Z" fill="#fff" stroke="#000" stroke-width="0.9" stroke-linejoin="round"/></svg>{/if}
+      {#if isFs}<svg class="cur" class:off={!ui} style="transform: translate({cx}px, {cy}px)" width="12" height="19" viewBox="0 0 12 19"><path d="M0.5 0.5 V15.6 L4.1 12.3 L6.7 18.4 L9.1 17.4 L6.5 11.4 H11.3 Z" fill="#fff" stroke="#000" stroke-width="1" stroke-linejoin="miter"/></svg>{/if}
     </div>
   </div>
 </div>
