@@ -2,6 +2,7 @@
   import { onMount, onDestroy } from 'svelte';
   import Hls from 'hls.js';
   import mpegts from 'mpegts.js';
+  import Slider from './Slider.svelte';
   import { proxyBase, viaProxy, fileUrl, t, type Kind } from './api';
 
   let { title, url, kind, local = false, onclose }: { title: string; url: string; kind: Kind; local?: boolean; onclose: () => void } = $props();
@@ -336,11 +337,11 @@
           <span class="live">● LIVE</span><span class="sp"></span>
         {:else}
           <span class="tm">{fmtT(curT)}</span>
-          <input class="seek" type="range" min="0" max={Number.isFinite(durT) && durT > 0 ? durT : 0} step="1" value={curT} oninput={(e) => { if (video) video.currentTime = +e.currentTarget.value; }} />
+          <Slider label="seek" value={durT > 0 && Number.isFinite(durT) ? curT / durT : 0} onchange={(f) => { if (video && durT > 0 && Number.isFinite(durT)) video.currentTime = f * durT; }} />
           <span class="tm">{fmtT(durT)}</span>
         {/if}
         <button class="cb" onclick={() => { if (video) video.muted = !video.muted; }}>{muted || vol === 0 ? '🔇' : '🔊'}</button>
-        <input class="vol" type="range" min="0" max="1" step="0.01" value={muted ? 0 : vol} oninput={(e) => { if (video) { video.muted = false; video.volume = +e.currentTarget.value; } }} />
+        <span class="volw"><Slider label="volume" value={muted ? 0 : vol} onchange={(f) => { if (video) { video.muted = f === 0; video.volume = f; } }} /></span><span class="tm pct">{Math.round((muted ? 0 : vol) * 100)}%</span>
         <button class="cb" onclick={toggleFs}>⛶</button>
       </div>
       {#if isFs}<svg class="cur" class:off={!ui} style="transform: translate({cx}px, {cy}px)" width="12" height="19" viewBox="0 0 12 19"><path d="M0.5 0.5 V15.6 L4.1 12.3 L6.7 18.4 L9.1 17.4 L6.5 11.4 H11.3 Z" fill="#fff" stroke="#000" stroke-width="1" stroke-linejoin="miter"/></svg>{/if}
@@ -365,8 +366,8 @@
   .tm, .live { font-size: 13px; font-variant-numeric: tabular-nums; flex: none; }
   .live { font-weight: 700; color: #ff5d5d; }
   .sp { flex: 1; }
-  .seek { flex: 1; min-width: 0; accent-color: #fff; }
-  .vol { width: 90px; flex: none; accent-color: #fff; }
+  .pct { width: 38px; text-align: right; }
+  .volw { width: 110px; flex: none; display: flex; }
   .stage.fs { max-height: none; aspect-ratio: auto; border-radius: 0; width: 100vw; height: 100vh; cursor: none; }
   .stage.fs :global(video), .stage.fs .bar, .stage.fs .bar :global(*) { cursor: none; }
   .cur { position: fixed; left: 0; top: 0; pointer-events: none; z-index: 2147483647; will-change: transform; }
