@@ -3,7 +3,6 @@
   import Hls from 'hls.js';
   import mpegts from 'mpegts.js';
   import Slider from './Slider.svelte';
-  import { getCurrentWindow, currentMonitor, PhysicalPosition, PhysicalSize } from '@tauri-apps/api/window';
   import { proxyBase, viaProxy, fileUrl, t, type Kind } from './api';
 
   let { title, url, kind, local = false, onclose }: { title: string; url: string; kind: Kind; local?: boolean; onclose: () => void } = $props();
@@ -267,7 +266,7 @@
     const online = () => { if (kind === 'live' && !restartTimer && !playingOk) { fails = 0; void start(mode); } else if (kind === 'live') stalledMs = Math.max(stalledMs, 6000); };
     document.addEventListener('visibilitychange', wake);
     window.addEventListener('online', online);
-    const k = (e: KeyboardEvent) => e.key === 'Escape' && (isFs ? void exitFs() : onclose());
+    const k = (e: KeyboardEvent) => e.key === 'Escape' && !document.fullscreenElement && onclose();
     window.addEventListener('keydown', k);
     return () => {
       window.removeEventListener('keydown', k);
@@ -297,56 +296,28 @@
     evs.forEach((e) => v.addEventListener(e, sync)); sync();
     return () => evs.forEach((e) => v.removeEventListener(e, sync));
   });
-  onDestroy(() => { clearTimeout(uiTimer); if (isFs) void exitFs(); });
+  onDestroy(() => clearTimeout(uiTimer));
   let isFs = $state(false);
-  /* Tam ekran: sistem imlecini bozmamak için tarayıcının tam ekranı yerine pencereyi kendimiz büyütüyoruz.
-     Windows'ta pencere ekrandan 1 piksel kısa tutulur; böylece DWM "doğrudan çevirme/video katmanı" yoluna girmez
-     ve normal Windows imleci takılmadan çalışır. Diğer sistemlerde standart pencere tam ekranı kullanılır. */
-  const isWin = typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent);
-  let prevWin: { x: number; y: number; w: number; h: number; max: boolean } | null = null;
-  async function enterFs() {
-    try {
-      const w = getCurrentWindow();
-      if (isWin) {
-        const mon = await currentMonitor();
-        if (!mon) { await w.setFullscreen(true); isFs = true; return; }
-        const max = await w.isMaximized();
-        const pos = await w.outerPosition(), size = await w.outerSize();
-        prevWin = { x: pos.x, y: pos.y, w: size.width, h: size.height, max };
-        if (max) await w.unmaximize();
-        await w.setDecorations(false);
-        await w.setAlwaysOnTop(true);
-        await w.setPosition(new PhysicalPosition(mon.position.x, mon.position.y));
-        await w.setSize(new PhysicalSize(mon.size.width, mon.size.height - 1));
-      } else {
-        await w.setFullscreen(true);
-      }
-      isFs = true; poke();
-    } catch { isFs = false; }
+  /* Tam ekran: kapsayıcı (stage) tarayıcı tam ekranına alınır. 4K videoda Windows'un video katmanı sistem
+     imlecini gizleyebildiği için tam ekranda Windows imleci biçiminde hafif bir yazılım imleci çizilir
+     (konumu doğrudan DOM'a yazılır, ek GPU yükü yok). */
+  const swc = true;
+  let curEl = $state<SVGSVGElement>();
+  function toggleFs() {
+    if (document.fullscreenElement) void document.exitFullscreen();
+    else void stage?.requestFullscreen?.().catch(() => {});
   }
-  async function exitFs() {
-    isFs = false;
-    try {
-      const w = getCurrentWindow();
-      if (isWin && prevWin) {
-        const p = prevWin; prevWin = null;
-        await w.setAlwaysOnTop(false);
-        await w.setDecorations(true);
-        await w.setSize(new PhysicalSize(p.w, p.h));
-        await w.setPosition(new PhysicalPosition(p.x, p.y));
-        if (p.max) await w.maximize();
-      } else {
-        await w.setFullscreen(false);
-      }
-    } catch {}
-  }
-  function toggleFs() { if (isFs) void exitFs(); else void enterFs(); }
+  $effect(() => {
+    const f = () => { isFs = !!document.fullscreenElement; if (isFs) poke(); };
+    document.addEventListener('fullscreenchange', f);
+    return () => { document.removeEventListener('fullscreenchange', f); if (document.fullscreenElement) void document.exitFullscreen(); };
+  });
   onDestroy(() => { clearInterval(watchdog); clearTimeout(restartTimer); clearTimeout(codecTimer); worker?.terminate(); stop(); });
 </script>
 
-<div class="back" class:fsb={isFs} role="presentation" onkeydown={() => {}} onclick={onclose}>
-  <div class="glass box" class:fsb={isFs} role="dialog" tabindex="-1" onkeydown={() => {}} onclick={(e) => e.stopPropagation()}>
-    <div class="top" class:gone={isFs}>
+<div class="back" role="presentation" onkeydown={() => {}} onclick={onclose}>
+  <div class="glass box" role="dialog" tabindex="-1" onkeydown={() => {}} onclick={(e) => e.stopPropagation()}>
+    <div class="top">
       <span class="title">{title}</span>
       {#if kind === 'live'}
         <button class="btn pill small" class:primary={mode === 'hls'} onclick={() => manual('hls')}>HLS</button>
@@ -355,7 +326,7 @@
       <button class="btn pill small" onclick={toggleFs}>⛶</button>
       <button class="btn pill small" onclick={onclose}>✕</button>
     </div>
-    <div class="stage" class:fs={isFs} class:idle={isFs && !ui} bind:this={stage} role="presentation" onmousemove={poke} ondblclick={toggleFs}>
+    <div class="stage" class:fs={isFs} class:idle={isFs && !ui} class:sw={swc} bind:this={stage} role="presentation" onmousemove={(e) => { poke(); if (curEl) curEl.style.transform = `translate(${e.clientX}px, ${e.clientY}px)`; }} ondblclick={toggleFs}>
       <!-- svelte-ignore a11y_media_has_caption -->
       <video bind:this={video} onclick={togglePlay} autoplay playsinline onplaying={onPlaying} onwaiting={() => (buffering = true)} onseeking={() => (buffering = true)} onseeked={() => (buffering = false)} oncanplay={() => (buffering = false)} onvolumechange={saveVol} onpause={() => (pausedAt = Date.now())} onplay={onPlay}
         onerror={() => { if (kind === 'live' && video?.currentSrc) scheduleRestart('media-error'); }}
@@ -364,6 +335,7 @@
       {#if codecWarn}<div class="warn glass">{t('Video codec\'i (muhtemelen HEVC/H.265) bu sistemde desteklenmiyor, bu yüzden yalnızca ses çalıyor. Windows\'ta Microsoft Store\'dan "HEVC Video Uzantıları"nı yükleyip uygulamayı yeniden başlat.', 'The video codec (likely HEVC/H.265) is not supported on this system, so only audio plays. On Windows, install "HEVC Video Extensions" from the Microsoft Store and restart the app.')}</div>{/if}
       {#if status}<div class="rec glass">{status}{detail ? ` [${detail}]` : ''}</div>{/if}
       {#if error}<div class="err glass">{error}</div>{/if}
+      {#if isFs && swc}<svg class="cur" bind:this={curEl} class:off={!ui} width="12" height="19" viewBox="0 0 12 19"><path d="M0.5 0.5 V15.6 L4.1 12.3 L6.7 18.4 L9.1 17.4 L6.5 11.4 H11.3 Z" fill="#fff" stroke="#000" stroke-width="1"/></svg>{/if}
       <div class="bar" class:hide={!ui && !paused} role="presentation" onclick={(e) => e.stopPropagation()} ondblclick={(e) => e.stopPropagation()}>
         <button class="cb" onclick={togglePlay}>{paused ? '▶' : '❚❚'}</button>
         {#if kind === 'live'}
@@ -397,13 +369,12 @@
   .tm, .live { font-size: 13px; font-variant-numeric: tabular-nums; flex: none; }
   .live { font-weight: 700; color: #ff5d5d; }
   .sp { flex: 1; }
+  .cur { position: fixed; left: 0; top: 0; pointer-events: none; z-index: 2147483647; will-change: transform; }
+  .cur.off { opacity: 0; }
   .pct { width: 38px; text-align: right; }
   .volw { width: 110px; flex: none; display: flex; }
-  .back.fsb { padding: 0; background: #000; }
-  .box.fsb { width: 100%; height: 100%; max-height: none; padding: 0; gap: 0; border-radius: 0; border: 0; background: #000; backdrop-filter: none; -webkit-backdrop-filter: none; box-shadow: none; }
-  .top.gone { display: none; }
-  .stage.fs { max-height: none; aspect-ratio: auto; border-radius: 0; width: 100%; height: 100%; flex: 1; }
-  .stage.fs :global(video), .stage.fs .bar, .stage.fs .bar :global(*) { cursor: none; }
+  .stage.fs { max-height: none; aspect-ratio: auto; border-radius: 0; width: 100vw; height: 100vh; }
+  .stage.fs.sw, .stage.fs.sw :global(video), .stage.fs.sw .bar, .stage.fs.sw .bar :global(*) { cursor: none; }
   video { width: 100%; height: 100%; display: block; background: #000; object-fit: contain; }
   .buf { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
   .big { width: 46px; height: 46px; border-width: 4px; }
