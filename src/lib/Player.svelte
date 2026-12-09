@@ -3,6 +3,7 @@
   import Hls from 'hls.js';
   import mpegts from 'mpegts.js';
   import Slider from './Slider.svelte';
+  import { getCurrentWindow, currentMonitor, PhysicalPosition, PhysicalSize } from '@tauri-apps/api/window';
   import { proxyBase, viaProxy, fileUrl, t, type Kind } from './api';
 
   let { title, url, kind, local = false, onclose }: { title: string; url: string; kind: Kind; local?: boolean; onclose: () => void } = $props();
@@ -266,7 +267,7 @@
     const online = () => { if (kind === 'live' && !restartTimer && !playingOk) { fails = 0; void start(mode); } else if (kind === 'live') stalledMs = Math.max(stalledMs, 6000); };
     document.addEventListener('visibilitychange', wake);
     window.addEventListener('online', online);
-    const k = (e: KeyboardEvent) => e.key === 'Escape' && !document.fullscreenElement && onclose();
+    const k = (e: KeyboardEvent) => e.key === 'Escape' && (isFs ? void exitFs() : onclose());
     window.addEventListener('keydown', k);
     return () => {
       window.removeEventListener('keydown', k);
@@ -296,24 +297,56 @@
     evs.forEach((e) => v.addEventListener(e, sync)); sync();
     return () => evs.forEach((e) => v.removeEventListener(e, sync));
   });
-  onDestroy(() => clearTimeout(uiTimer));
+  onDestroy(() => { clearTimeout(uiTimer); if (isFs) void exitFs(); });
   let isFs = $state(false);
-  let cx = $state(-100), cy = $state(-100);
-  function toggleFs() {
-    if (document.fullscreenElement) void document.exitFullscreen();
-    else void stage?.requestFullscreen?.().catch(() => {});
+  /* Tam ekran: sistem imlecini bozmamak için tarayıcının tam ekranı yerine pencereyi kendimiz büyütüyoruz.
+     Windows'ta pencere ekrandan 1 piksel kısa tutulur; böylece DWM "doğrudan çevirme/video katmanı" yoluna girmez
+     ve normal Windows imleci takılmadan çalışır. Diğer sistemlerde standart pencere tam ekranı kullanılır. */
+  const isWin = typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent);
+  let prevWin: { x: number; y: number; w: number; h: number; max: boolean } | null = null;
+  async function enterFs() {
+    try {
+      const w = getCurrentWindow();
+      if (isWin) {
+        const mon = await currentMonitor();
+        if (!mon) { await w.setFullscreen(true); isFs = true; return; }
+        const max = await w.isMaximized();
+        const pos = await w.outerPosition(), size = await w.outerSize();
+        prevWin = { x: pos.x, y: pos.y, w: size.width, h: size.height, max };
+        if (max) await w.unmaximize();
+        await w.setDecorations(false);
+        await w.setAlwaysOnTop(true);
+        await w.setPosition(new PhysicalPosition(mon.position.x, mon.position.y));
+        await w.setSize(new PhysicalSize(mon.size.width, mon.size.height - 1));
+      } else {
+        await w.setFullscreen(true);
+      }
+      isFs = true; poke();
+    } catch { isFs = false; }
   }
-  $effect(() => {
-    const f = () => { isFs = !!document.fullscreenElement; };
-    document.addEventListener('fullscreenchange', f);
-    return () => { document.removeEventListener('fullscreenchange', f); if (document.fullscreenElement) void document.exitFullscreen(); };
-  });
+  async function exitFs() {
+    isFs = false;
+    try {
+      const w = getCurrentWindow();
+      if (isWin && prevWin) {
+        const p = prevWin; prevWin = null;
+        await w.setAlwaysOnTop(false);
+        await w.setDecorations(true);
+        await w.setSize(new PhysicalSize(p.w, p.h));
+        await w.setPosition(new PhysicalPosition(p.x, p.y));
+        if (p.max) await w.maximize();
+      } else {
+        await w.setFullscreen(false);
+      }
+    } catch {}
+  }
+  function toggleFs() { if (isFs) void exitFs(); else void enterFs(); }
   onDestroy(() => { clearInterval(watchdog); clearTimeout(restartTimer); clearTimeout(codecTimer); worker?.terminate(); stop(); });
 </script>
 
-<div class="back" role="presentation" onkeydown={() => {}} onclick={onclose}>
-  <div class="glass box" role="dialog" tabindex="-1" onkeydown={() => {}} onclick={(e) => e.stopPropagation()}>
-    <div class="top">
+<div class="back" class:fsb={isFs} role="presentation" onkeydown={() => {}} onclick={onclose}>
+  <div class="glass box" class:fsb={isFs} role="dialog" tabindex="-1" onkeydown={() => {}} onclick={(e) => e.stopPropagation()}>
+    <div class="top" class:gone={isFs}>
       <span class="title">{title}</span>
       {#if kind === 'live'}
         <button class="btn pill small" class:primary={mode === 'hls'} onclick={() => manual('hls')}>HLS</button>
@@ -322,7 +355,7 @@
       <button class="btn pill small" onclick={toggleFs}>⛶</button>
       <button class="btn pill small" onclick={onclose}>✕</button>
     </div>
-    <div class="stage" class:fs={isFs} class:idle={isFs && !ui} bind:this={stage} role="presentation" onmousemove={(e) => { poke(); if (isFs) { cx = e.clientX; cy = e.clientY; } }} ondblclick={toggleFs}>
+    <div class="stage" class:fs={isFs} class:idle={isFs && !ui} bind:this={stage} role="presentation" onmousemove={poke} ondblclick={toggleFs}>
       <!-- svelte-ignore a11y_media_has_caption -->
       <video bind:this={video} onclick={togglePlay} autoplay playsinline onplaying={onPlaying} onwaiting={() => (buffering = true)} onseeking={() => (buffering = true)} onseeked={() => (buffering = false)} oncanplay={() => (buffering = false)} onvolumechange={saveVol} onpause={() => (pausedAt = Date.now())} onplay={onPlay}
         onerror={() => { if (kind === 'live' && video?.currentSrc) scheduleRestart('media-error'); }}
@@ -344,7 +377,6 @@
         <span class="volw"><Slider label="volume" value={muted ? 0 : vol} onchange={(f) => { if (video) { video.muted = f === 0; video.volume = f; } }} /></span><span class="tm pct">{Math.round((muted ? 0 : vol) * 100)}%</span>
         <button class="cb" onclick={toggleFs}>⛶</button>
       </div>
-      {#if isFs}<svg class="cur" class:off={!ui} style="transform: translate({cx}px, {cy}px)" width="12" height="19" viewBox="0 0 12 19"><path d="M0.5 0.5 V15.6 L4.1 12.3 L6.7 18.4 L9.1 17.4 L6.5 11.4 H11.3 Z" fill="#fff" stroke="#000" stroke-width="1" stroke-linejoin="miter"/></svg>{/if}
     </div>
   </div>
 </div>
@@ -358,7 +390,6 @@
   .small { padding: 6px 14px; }
   .stage { position: relative; background: #000; border-radius: 12px; overflow: hidden; aspect-ratio: 16 / 9; width: 100%; max-height: calc(100dvh - 130px); min-height: 0; }
   .stage.idle, .stage.idle :global(video) { cursor: none; }
-  .cur.off { opacity: 0; }
   .bar { position: absolute; left: 0; right: 0; bottom: 0; display: flex; align-items: center; gap: 10px; padding: 26px 14px 10px; color: #fff; background: linear-gradient(transparent, rgba(0,0,0,.75)); z-index: 3; transition: opacity .2s; }
   .bar.hide { opacity: 0; pointer-events: none; }
   .cb { color: #fff; font-size: 16px; width: 34px; height: 30px; border-radius: 8px; flex: none; }
@@ -368,9 +399,11 @@
   .sp { flex: 1; }
   .pct { width: 38px; text-align: right; }
   .volw { width: 110px; flex: none; display: flex; }
-  .stage.fs { max-height: none; aspect-ratio: auto; border-radius: 0; width: 100vw; height: 100vh; cursor: none; }
+  .back.fsb { padding: 0; background: #000; }
+  .box.fsb { width: 100%; height: 100%; max-height: none; padding: 0; gap: 0; border-radius: 0; border: 0; background: #000; backdrop-filter: none; -webkit-backdrop-filter: none; box-shadow: none; }
+  .top.gone { display: none; }
+  .stage.fs { max-height: none; aspect-ratio: auto; border-radius: 0; width: 100%; height: 100%; flex: 1; }
   .stage.fs :global(video), .stage.fs .bar, .stage.fs .bar :global(*) { cursor: none; }
-  .cur { position: fixed; left: 0; top: 0; pointer-events: none; z-index: 2147483647; will-change: transform; }
   video { width: 100%; height: 100%; display: block; background: #000; object-fit: contain; }
   .buf { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
   .big { width: 46px; height: 46px; border-width: 4px; }
