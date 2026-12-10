@@ -5,7 +5,7 @@
   import Imdb from './Imdb.svelte';
 
   let { provider, item, onplay, ondl, onclose }: {
-    provider: Provider; item: Item; onplay: (title: string, url: Source) => void;
+    provider: Provider; item: Item; onplay: (title: string, url: Source, m?: { season: string; ep: string }) => void;
     ondl: (list: { title: string; url: string; stem: string }[]) => void; onclose: () => void;
   } = $props();
 
@@ -38,7 +38,7 @@
   const dlSeason = () => ondl(eps.map(dlEntry).filter((e): e is NonNullable<typeof e> => !!e));
 
   function play(ep: { num: string; title: string; url: Source }) {
-    onplay(`${item.name} · S${season}E${ep.num}${ep.title ? ' · ' + ep.title : ''}`, ep.url);
+    onplay(`${item.name} · S${season}E${ep.num}${ep.title ? ' · ' + ep.title : ''}`, ep.url, { season, ep: ep.num });
   }
 </script>
 

@@ -5,8 +5,9 @@
   import Slider from './Slider.svelte';
   import { proxyBase, viaProxy, fileUrl, t, type Kind } from './api';
   import type { Resolved, Track } from './providers';
+  import { findSubs, subBlobUrl, fileBlobUrl, type ExtSub, type PlayMeta } from './subs';
 
-  let { title, url, kind, local = false, res, onclose }: { title: string; url: string; kind: Kind; local?: boolean; res?: Resolved; onclose: () => void } = $props();
+  let { title, url, kind, local = false, res, meta, onclose }: { title: string; url: string; kind: Kind; local?: boolean; res?: Resolved; meta?: PlayMeta; onclose: () => void } = $props();
   // svelte-ignore state_referenced_locally
   let curUrl = url;       // ses değişince yeni oynatma adresiyle güncellenir
   let startAt = 0;        // yeniden başlatmada kaldığı saniye
@@ -186,7 +187,7 @@
           video.src = src; video.onerror = () => failover();
           await video.play().catch(() => {});
         } else if (Hls.isSupported()) {
-          netRetries = 0; mediaRetries = 0;
+          netRetries = 0; mediaRetries = 0; subInit = false;
           hls = new Hls({
             lowLatencyMode: false,
             backBufferLength: 30,
@@ -299,6 +300,8 @@
     return (h ? h + ':' + String(m).padStart(2, '0') : String(m)) + ':' + String(sec).padStart(2, '0');
   }
   /* ---- Ses ve altyazı seçimi ---- */
+  let ttList = $state<{ i: number; label: string }[]>([]);
+  let ttSel = $state(-1);
   let menuOpen = $state(false);
   let hlsAudio = $state<Track[]>([]), hlsSubs = $state<Track[]>([]);
   let hlsAudioSel = $state(0), hlsSubSel = $state(-1);
@@ -310,9 +313,11 @@
   const subList = $derived<Track[]>(res?.subs?.length ? res.subs : hlsSubs);
   const audioActive = $derived(res?.audio?.length ? jfAudioSel : hlsAudioSel);
   const subActive = $derived(res?.subs?.length ? subSel : hlsSubSel);
-  const hasMenu = $derived(audioList.length > 1 || subList.length > 0);
+  const hasMenu = $derived((kind !== 'live' && !local) || audioList.length > 1 || subList.length > 0 || ttList.length > 0);
+  let subInit = false;
   function syncHlsTracks() {
     if (!hls) return;
+    if (!subInit) { subInit = true; hls.subtitleTrack = -1; hls.subtitleDisplay = false; }
     hlsAudio = hls.audioTracks.map((x, i) => ({ id: i, label: x.name || x.lang || `#${i + 1}` }));
     hlsSubs = hls.subtitleTracks.map((x, i) => ({ id: i, label: x.name || x.lang || `#${i + 1}` }));
     hlsAudioSel = hls.audioTrack;
@@ -331,22 +336,102 @@
       } catch { buffering = false; }
     } else if (hls) { hls.audioTrack = id; hlsAudioSel = id; }
   }
+  /* Akışın içinden gelen metin izleri (ör. CEA-608/708 gömülü altyazı): varsayılan kapalı, menüden açılır/kapanır */
+  function ownTrack(tt: TextTrack) { return !!trackEl && trackEl.track === tt; }
+  function syncTT() {
+    const v = video; if (!v) return;
+    const list: { i: number; label: string }[] = [];
+    for (let i = 0; i < v.textTracks.length; i++) {
+      const tt = v.textTracks[i];
+      if (ownTrack(tt) || (tt.kind !== 'subtitles' && tt.kind !== 'captions')) continue;
+      if (res?.subs?.length) continue;               // Jellyfin altyazıları kendi listesinden yönetilir
+      if (hls && hls.subtitleTracks.length) continue; // hls.js kendi altyazı izlerini yönetir
+      if (i !== ttSel && tt.mode !== 'disabled') tt.mode = 'disabled';
+      list.push({ i, label: tt.label || tt.language || `CC ${list.length + 1}` });
+    }
+    ttList = list;
+  }
+  function pickTT(i: number) {
+    menuOpen = false;
+    const v = video; if (!v) return;
+    ttSel = i;
+    if (i >= 0) { trackEl?.remove(); trackEl = null; clearExt(); }
+    for (let k = 0; k < v.textTracks.length; k++) {
+      const tt = v.textTracks[k];
+      if (ownTrack(tt)) continue;
+      if (tt.kind === 'subtitles' || tt.kind === 'captions') tt.mode = k === i ? 'showing' : 'disabled';
+    }
+  }
+  $effect(() => {
+    const v = video; if (!v) return;
+    v.textTracks.addEventListener('addtrack', syncTT);
+    v.textTracks.addEventListener('removetrack', syncTT);
+    syncTT();
+    return () => { v.textTracks.removeEventListener('addtrack', syncTT); v.textTracks.removeEventListener('removetrack', syncTT); };
+  });
+  function attachTrack(src: string) {
+    if (!video) return;
+    trackEl?.remove(); trackEl = null;
+    const el = document.createElement('track');
+    el.kind = 'subtitles'; el.label = 'sub'; el.default = true; el.src = src;
+    video.appendChild(el);
+    el.track.mode = 'showing';
+    trackEl = el;
+  }
+  function clearExt() {
+    if (extBlob) { URL.revokeObjectURL(extBlob); extBlob = ''; }
+    extSel = '';
+  }
   async function pickSub(id: number) {
     menuOpen = false;
+    if (id < 0) { trackEl?.remove(); trackEl = null; clearExt(); }
     if (res?.subs?.length && res.subUrl) {
       subSel = id;
-      trackEl?.remove(); trackEl = null;
       if (id < 0 || !video) return;
+      clearExt();
       const b = await proxyBase();
-      const el = document.createElement('track');
-      el.kind = 'subtitles'; el.label = 'sub'; el.default = true;
-      el.src = viaProxy(b, res.subUrl(id));
-      video.appendChild(el);
-      el.track.mode = 'showing';
-      trackEl = el;
+      attachTrack(viaProxy(b, res.subUrl(id)));
     } else if (hls) {
       hls.subtitleTrack = id; hls.subtitleDisplay = id >= 0; hlsSubSel = id;
     }
+  }
+  /* Harici altyazı: çevrimiçi arama (IMDb kimliği + OpenSubtitles) ya da dosyadan */
+  let extList = $state<ExtSub[] | null>(null);
+  let extBusy = $state(false), extErr = $state('');
+  let extSel = $state('');
+  let extBlob = '';
+  let fileIn = $state<HTMLInputElement>();
+  async function searchExt() {
+    if (!meta || extBusy) return;
+    extBusy = true; extErr = '';
+    try {
+      extList = await findSubs(meta.kind, meta.item, meta.season, meta.ep);
+      if (!extList.length) extErr = t('Altyazı bulunamadı', 'No subtitles found');
+    } catch { extErr = t('Altyazı aranamadı', 'Subtitle search failed'); }
+    extBusy = false;
+  }
+  async function useExt(s: ExtSub) {
+    extBusy = true; extErr = '';
+    try {
+      const u = await subBlobUrl(s.url);
+      clearExt(); subSel = -1; hlsSubSel = -1;
+      extBlob = u; extSel = s.id;
+      attachTrack(u);
+      menuOpen = false;
+    } catch { extErr = t('Altyazı indirilemedi', 'Could not download subtitle'); }
+    extBusy = false;
+  }
+  async function useFile(e: Event) {
+    const f = (e.currentTarget as HTMLInputElement).files?.[0];
+    (e.currentTarget as HTMLInputElement).value = '';
+    if (!f) return;
+    try {
+      const u = await fileBlobUrl(f);
+      clearExt(); subSel = -1; hlsSubSel = -1;
+      extBlob = u; extSel = 'file';
+      attachTrack(u);
+      menuOpen = false;
+    } catch { extErr = t('Altyazı dosyası okunamadı', 'Could not read subtitle file'); }
   }
   function togglePlay() { if (!video) return; if (video.paused) void video.play().catch(() => {}); else video.pause(); }
   $effect(() => {
@@ -356,7 +441,7 @@
     evs.forEach((e) => v.addEventListener(e, sync)); sync();
     return () => evs.forEach((e) => v.removeEventListener(e, sync));
   });
-  onDestroy(() => clearTimeout(uiTimer));
+  onDestroy(() => { clearTimeout(uiTimer); if (extBlob) URL.revokeObjectURL(extBlob); });
   let isFs = $state(false);
   /* Tam ekran: kapsayıcı (stage) tarayıcı tam ekranına alınır. 4K videoda Windows'un video katmanı sistem
      imlecini gizleyebildiği için tam ekranda Windows imleci biçiminde hafif bir yazılım imleci çizilir
@@ -420,11 +505,32 @@
                 {/if}
                 {#if subList.length}
                   <div class="mh">{t('Altyazı', 'Subtitles')}</div>
-                  <button class="mi" class:on={subActive === -1} onclick={() => pickSub(-1)}>{t('Kapalı', 'Off')}</button>
+                  <button class="mi" class:on={subActive === -1 && !extSel} onclick={() => pickSub(-1)}>{t('Kapalı', 'Off')}</button>
                   {#each subList as sbt (sbt.id)}
                     <button class="mi" class:on={subActive === sbt.id} onclick={() => pickSub(sbt.id)}>{sbt.label}</button>
                   {/each}
                 {/if}
+                {#if ttList.length}
+                  <div class="mh">{t('Altyazı', 'Subtitles')}</div>
+                  <button class="mi" class:on={ttSel === -1 && !extSel} onclick={() => pickTT(-1)}>{t('Kapalı', 'Off')}</button>
+                  {#each ttList as tt (tt.i)}
+                    <button class="mi" class:on={ttSel === tt.i} onclick={() => pickTT(tt.i)}>{tt.label}</button>
+                  {/each}
+                {/if}
+                {#if kind !== 'live'}<div class="mh">{t('Harici altyazı', 'External subtitles')}</div>
+                {#if extSel}<button class="mi" onclick={() => pickSub(-1)}>{t('Kapalı', 'Off')}</button>{/if}
+                <button class="mi" onclick={() => fileIn?.click()}>{t('Dosyadan yükle…', 'Load from file…')}</button>
+                {#if meta}
+                  {#if extList === null}
+                    <button class="mi" disabled={extBusy} onclick={searchExt}>{extBusy ? t('Aranıyor…', 'Searching…') : t('Çevrimiçi ara', 'Search online')}</button>
+                  {:else}
+                    {#each extList as es (es.id)}
+                      <button class="mi" class:on={extSel === es.id} onclick={() => useExt(es)}>{es.label}</button>
+                    {/each}
+                  {/if}
+                {/if}
+                {#if extErr}<div class="mh">{extErr}</div>{/if}
+                <input bind:this={fileIn} type="file" accept=".srt,.vtt,.txt" hidden onchange={useFile} />{/if}
               </div>
             {/if}
           </span>

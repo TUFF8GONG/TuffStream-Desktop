@@ -1,6 +1,14 @@
 // Android uygulamasındaki 15 dil + masaüstüne özgü metinler. İngilizce metin -> çeviri.
 export const TRANSLATIONS: Record<string, Record<string, string>> = {
  "zh": {
+  "External subtitles": "外部字幕",
+  "Load from file…": "从文件加载…",
+  "Searching…": "正在搜索…",
+  "Search online": "在线搜索",
+  "No subtitles found": "未找到字幕",
+  "Subtitle search failed": "字幕搜索失败",
+  "Could not download subtitle": "无法下载字幕",
+  "Could not read subtitle file": "无法读取字幕文件",
   "Audio": "音频",
   "Audio & subtitles": "音频和字幕",
   "Subtitles": "字幕",
@@ -100,6 +108,14 @@ export const TRANSLATIONS: Record<string, Record<string, string>> = {
   "Delete file": "删除文件"
  },
  "hi": {
+  "External subtitles": "बाहरी उपशीर्षक",
+  "Load from file…": "फ़ाइल से लोड करें…",
+  "Searching…": "खोज रहे हैं…",
+  "Search online": "ऑनलाइन खोजें",
+  "No subtitles found": "कोई उपशीर्षक नहीं मिला",
+  "Subtitle search failed": "उपशीर्षक खोज विफल",
+  "Could not download subtitle": "उपशीर्षक डाउनलोड नहीं हो सका",
+  "Could not read subtitle file": "उपशीर्षक फ़ाइल नहीं पढ़ी जा सकी",
   "Audio": "ऑडियो",
   "Audio & subtitles": "ऑडियो और उपशीर्षक",
   "Subtitles": "उपशीर्षक",
@@ -199,6 +215,14 @@ export const TRANSLATIONS: Record<string, Record<string, string>> = {
   "Delete file": "फ़ाइल हटाएँ"
  },
  "es": {
+  "External subtitles": "Subtítulos externos",
+  "Load from file…": "Cargar desde archivo…",
+  "Searching…": "Buscando…",
+  "Search online": "Buscar en línea",
+  "No subtitles found": "No se encontraron subtítulos",
+  "Subtitle search failed": "Error al buscar subtítulos",
+  "Could not download subtitle": "No se pudo descargar el subtítulo",
+  "Could not read subtitle file": "No se pudo leer el archivo de subtítulos",
   "Audio": "Audio",
   "Audio & subtitles": "Audio y subtítulos",
   "Subtitles": "Subtítulos",
@@ -298,6 +322,14 @@ export const TRANSLATIONS: Record<string, Record<string, string>> = {
   "Delete file": "Eliminar archivo"
  },
  "fr": {
+  "External subtitles": "Sous-titres externes",
+  "Load from file…": "Charger depuis un fichier…",
+  "Searching…": "Recherche…",
+  "Search online": "Rechercher en ligne",
+  "No subtitles found": "Aucun sous-titre trouvé",
+  "Subtitle search failed": "Échec de la recherche de sous-titres",
+  "Could not download subtitle": "Impossible de télécharger le sous-titre",
+  "Could not read subtitle file": "Impossible de lire le fichier de sous-titres",
   "Audio": "Audio",
   "Audio & subtitles": "Audio et sous-titres",
   "Subtitles": "Sous-titres",
@@ -397,6 +429,14 @@ export const TRANSLATIONS: Record<string, Record<string, string>> = {
   "Delete file": "Supprimer le fichier"
  },
  "ar": {
+  "External subtitles": "ترجمة خارجية",
+  "Load from file…": "تحميل من ملف…",
+  "Searching…": "جارٍ البحث…",
+  "Search online": "البحث عبر الإنترنت",
+  "No subtitles found": "لم يتم العثور على ترجمة",
+  "Subtitle search failed": "فشل البحث عن الترجمة",
+  "Could not download subtitle": "تعذّر تنزيل الترجمة",
+  "Could not read subtitle file": "تعذّرت قراءة ملف الترجمة",
   "Audio": "الصوت",
   "Audio & subtitles": "الصوت والترجمة",
   "Subtitles": "الترجمة",
@@ -496,6 +536,14 @@ export const TRANSLATIONS: Record<string, Record<string, string>> = {
   "Delete file": "حذف الملف"
  },
  "bn": {
+  "External subtitles": "বাইরের সাবটাইটেল",
+  "Load from file…": "ফাইল থেকে লোড করুন…",
+  "Searching…": "খোঁজা হচ্ছে…",
+  "Search online": "অনলাইনে খুঁজুন",
+  "No subtitles found": "কোনো সাবটাইটেল পাওয়া যায়নি",
+  "Subtitle search failed": "সাবটাইটেল খোঁজা ব্যর্থ",
+  "Could not download subtitle": "সাবটাইটেল ডাউনলোড করা যায়নি",
+  "Could not read subtitle file": "সাবটাইটেল ফাইল পড়া যায়নি",
   "Audio": "অডিও",
   "Audio & subtitles": "অডিও ও সাবটাইটেল",
   "Subtitles": "সাবটাইটেল",
@@ -595,6 +643,14 @@ export const TRANSLATIONS: Record<string, Record<string, string>> = {
   "Delete file": "ফাইল মুছুন"
  },
  "pt": {
+  "External subtitles": "Legendas externas",
+  "Load from file…": "Carregar de arquivo…",
+  "Searching…": "Buscando…",
+  "Search online": "Buscar online",
+  "No subtitles found": "Nenhuma legenda encontrada",
+  "Subtitle search failed": "Falha na busca de legendas",
+  "Could not download subtitle": "Não foi possível baixar a legenda",
+  "Could not read subtitle file": "Não foi possível ler o arquivo de legenda",
   "Audio": "Áudio",
   "Audio & subtitles": "Áudio e legendas",
   "Subtitles": "Legendas",
@@ -694,6 +750,14 @@ export const TRANSLATIONS: Record<string, Record<string, string>> = {
   "Delete file": "Excluir arquivo"
  },
  "ru": {
+  "External subtitles": "Внешние субтитры",
+  "Load from file…": "Загрузить из файла…",
+  "Searching…": "Поиск…",
+  "Search online": "Искать онлайн",
+  "No subtitles found": "Субтитры не найдены",
+  "Subtitle search failed": "Не удалось найти субтитры",
+  "Could not download subtitle": "Не удалось скачать субтитры",
+  "Could not read subtitle file": "Не удалось прочитать файл субтитров",
   "Audio": "Звук",
   "Audio & subtitles": "Звук и субтитры",
   "Subtitles": "Субтитры",
@@ -793,6 +857,14 @@ export const TRANSLATIONS: Record<string, Record<string, string>> = {
   "Delete file": "Удалить файл"
  },
  "ur": {
+  "External subtitles": "بیرونی سب ٹائٹلز",
+  "Load from file…": "فائل سے لوڈ کریں…",
+  "Searching…": "تلاش جاری ہے…",
+  "Search online": "آن لائن تلاش کریں",
+  "No subtitles found": "کوئی سب ٹائٹل نہیں ملا",
+  "Subtitle search failed": "سب ٹائٹل کی تلاش ناکام",
+  "Could not download subtitle": "سب ٹائٹل ڈاؤن لوڈ نہیں ہو سکا",
+  "Could not read subtitle file": "سب ٹائٹل فائل پڑھی نہیں جا سکی",
   "Audio": "آڈیو",
   "Audio & subtitles": "آڈیو اور سب ٹائٹلز",
   "Subtitles": "سب ٹائٹلز",
@@ -892,6 +964,14 @@ export const TRANSLATIONS: Record<string, Record<string, string>> = {
   "Delete file": "فائل حذف کریں"
  },
  "id": {
+  "External subtitles": "Subtitel eksternal",
+  "Load from file…": "Muat dari file…",
+  "Searching…": "Mencari…",
+  "Search online": "Cari online",
+  "No subtitles found": "Subtitel tidak ditemukan",
+  "Subtitle search failed": "Pencarian subtitel gagal",
+  "Could not download subtitle": "Tidak dapat mengunduh subtitel",
+  "Could not read subtitle file": "Tidak dapat membaca file subtitel",
   "Audio": "Audio",
   "Audio & subtitles": "Audio & subtitel",
   "Subtitles": "Subjudul",
@@ -991,6 +1071,14 @@ export const TRANSLATIONS: Record<string, Record<string, string>> = {
   "Delete file": "Hapus file"
  },
  "de": {
+  "External subtitles": "Externe Untertitel",
+  "Load from file…": "Aus Datei laden…",
+  "Searching…": "Suche läuft…",
+  "Search online": "Online suchen",
+  "No subtitles found": "Keine Untertitel gefunden",
+  "Subtitle search failed": "Untertitelsuche fehlgeschlagen",
+  "Could not download subtitle": "Untertitel konnte nicht heruntergeladen werden",
+  "Could not read subtitle file": "Untertiteldatei konnte nicht gelesen werden",
   "Audio": "Ton",
   "Audio & subtitles": "Ton & Untertitel",
   "Subtitles": "Untertitel",
@@ -1090,6 +1178,14 @@ export const TRANSLATIONS: Record<string, Record<string, string>> = {
   "Delete file": "Datei löschen"
  },
  "ja": {
+  "External subtitles": "外部字幕",
+  "Load from file…": "ファイルから読み込む…",
+  "Searching…": "検索中…",
+  "Search online": "オンラインで検索",
+  "No subtitles found": "字幕が見つかりません",
+  "Subtitle search failed": "字幕の検索に失敗しました",
+  "Could not download subtitle": "字幕をダウンロードできません",
+  "Could not read subtitle file": "字幕ファイルを読み込めません",
   "Audio": "音声",
   "Audio & subtitles": "音声と字幕",
   "Subtitles": "字幕",
@@ -1189,6 +1285,14 @@ export const TRANSLATIONS: Record<string, Record<string, string>> = {
   "Delete file": "ファイルを削除"
  },
  "ko": {
+  "External subtitles": "외부 자막",
+  "Load from file…": "파일에서 불러오기…",
+  "Searching…": "검색 중…",
+  "Search online": "온라인 검색",
+  "No subtitles found": "자막을 찾을 수 없습니다",
+  "Subtitle search failed": "자막 검색 실패",
+  "Could not download subtitle": "자막을 다운로드할 수 없습니다",
+  "Could not read subtitle file": "자막 파일을 읽을 수 없습니다",
   "Audio": "오디오",
   "Audio & subtitles": "오디오 및 자막",
   "Subtitles": "자막",
@@ -1288,6 +1392,14 @@ export const TRANSLATIONS: Record<string, Record<string, string>> = {
   "Delete file": "파일 삭제"
  },
  "it": {
+  "External subtitles": "Sottotitoli esterni",
+  "Load from file…": "Carica da file…",
+  "Searching…": "Ricerca…",
+  "Search online": "Cerca online",
+  "No subtitles found": "Nessun sottotitolo trovato",
+  "Subtitle search failed": "Ricerca sottotitoli non riuscita",
+  "Could not download subtitle": "Impossibile scaricare il sottotitolo",
+  "Could not read subtitle file": "Impossibile leggere il file dei sottotitoli",
   "Audio": "Audio",
   "Audio & subtitles": "Audio e sottotitoli",
   "Subtitles": "Sottotitoli",
@@ -1387,6 +1499,14 @@ export const TRANSLATIONS: Record<string, Record<string, string>> = {
   "Delete file": "Elimina file"
  },
  "vi": {
+  "External subtitles": "Phụ đề ngoài",
+  "Load from file…": "Tải từ tệp…",
+  "Searching…": "Đang tìm…",
+  "Search online": "Tìm trực tuyến",
+  "No subtitles found": "Không tìm thấy phụ đề",
+  "Subtitle search failed": "Tìm phụ đề thất bại",
+  "Could not download subtitle": "Không thể tải phụ đề",
+  "Could not read subtitle file": "Không thể đọc tệp phụ đề",
   "Audio": "Âm thanh",
   "Audio & subtitles": "Âm thanh & phụ đề",
   "Subtitles": "Phụ đề",

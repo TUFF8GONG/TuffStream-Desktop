@@ -94,7 +94,7 @@ export function deviceId(): string {
 
 export function jfHeaders(token?: string, variant: 'emby' | 'auth' | 'both' = 'both'): Record<string, string> {
   const v =
-    `MediaBrowser Client="TuffStream Desktop", Device="Desktop", DeviceId="${deviceId()}", Version="1.1.0"` +
+    `MediaBrowser Client="TuffStream Desktop", Device="Desktop", DeviceId="${deviceId()}", Version="1.1.2"` +
     (token ? `, Token="${token}"` : '');
   if (variant === 'auth') return { Authorization: v };
   if (variant === 'emby') return { 'X-Emby-Authorization': v };
