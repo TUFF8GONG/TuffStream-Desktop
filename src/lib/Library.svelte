@@ -2,7 +2,7 @@
   import { onMount, onDestroy } from 'svelte';
   import { app, persist } from './store.svelte';
   import { proxyBase, viaProxy, t, type Account, type Kind } from './api';
-  import { makeProvider, type Cat, type Item, type Source } from './providers';
+  import { makeProvider, type Cat, type Item, type Resolved, type Source } from './providers';
   import Player from './Player.svelte';
   import SeriesDetail from './SeriesDetail.svelte';
   import Loading from './Loading.svelte';
@@ -32,7 +32,7 @@
   let loading = $state(false);
   let error = $state('');
   let base = $state('');
-  let playing = $state<{ title: string; url: string; kind: Kind; local?: boolean; stop?: () => Promise<void> | void } | null>(null);
+  let playing = $state<{ title: string; url: string; kind: Kind; local?: boolean; stop?: () => Promise<void> | void; res?: Resolved } | null>(null);
   let busy = $state(false);
   let menu = $state(false);
   let showFootball = $state(false);
@@ -133,7 +133,7 @@
     try {
       const r = typeof src === 'string' ? { url: src } : await src();
       closePlayer();
-      playing = { title, url: r.url, kind: k, stop: (r as { stop?: () => Promise<void> | void }).stop };
+      playing = { title, url: r.url, kind: k, stop: (r as { stop?: () => Promise<void> | void }).stop, res: r as Resolved };
       playback.stop = playing.stop ?? null;
     } catch (e) {
       error = String(e instanceof Error ? e.message : e);
@@ -324,7 +324,7 @@
 {/if}
 
 {#if playing}
-  <Player title={playing.title} url={playing.url} kind={playing.kind} local={playing.local} onclose={closePlayer} />
+  <Player title={playing.title} url={playing.url} kind={playing.kind} local={playing.local} res={playing.res} onclose={closePlayer} />
 {/if}
 
 <style>

@@ -4,8 +4,12 @@
   import mpegts from 'mpegts.js';
   import Slider from './Slider.svelte';
   import { proxyBase, viaProxy, fileUrl, t, type Kind } from './api';
+  import type { Resolved, Track } from './providers';
 
-  let { title, url, kind, local = false, onclose }: { title: string; url: string; kind: Kind; local?: boolean; onclose: () => void } = $props();
+  let { title, url, kind, local = false, res, onclose }: { title: string; url: string; kind: Kind; local?: boolean; res?: Resolved; onclose: () => void } = $props();
+  // svelte-ignore state_referenced_locally
+  let curUrl = url;       // ses değişince yeni oynatma adresiyle güncellenir
+  let startAt = 0;        // yeniden başlatmada kaldığı saniye
 
   type Mode = 'hls' | 'ts';
   let video: HTMLVideoElement | undefined = $state();
@@ -145,9 +149,10 @@
     const b = await proxyBase();
     if (kind === 'live') startTimer = setTimeout(() => { if (!playingOk) scheduleRestart('start-timeout'); }, 15000);
     try {
-      const isHls = !local && /\.m3u8(\?|$)/i.test(url);
+      const isHls = !local && /\.m3u8(\?|$)/i.test(curUrl);
       if (kind !== 'live' && !isHls) {
-        video.src = local ? fileUrl(b, url) : viaProxy(b, url);
+        video.src = local ? fileUrl(b, curUrl) : viaProxy(b, curUrl);
+        if (startAt > 0) { const at = startAt; startAt = 0; video.addEventListener('loadedmetadata', () => { try { video!.currentTime = at; } catch {} }, { once: true }); }
         video.onerror = async () => { await diagnose(b); fail(); };
         // Dosya (film/bölüm) açılmazsa sonsuz dönmesin: 20 sn içinde oynamazsa nedenini göster
         startTimer = setTimeout(async () => { if (!playingOk) { await diagnose(b); fail(); } }, 20000);
@@ -176,7 +181,7 @@
         ts.load();
         await ts.play();
       } else {
-        const src = viaProxy(b, url);
+        const src = viaProxy(b, curUrl);
         if (!Hls.isSupported() && video.canPlayType('application/vnd.apple.mpegurl')) {
           video.src = src; video.onerror = () => failover();
           await video.play().catch(() => {});
@@ -185,6 +190,7 @@
           hls = new Hls({
             lowLatencyMode: false,
             backBufferLength: 30,
+            startPosition: startAt > 0 ? startAt : -1,
             // Jellyfin dönüştürmeyi başlatana kadar bekleyebilir
             manifestLoadingTimeOut: 60000, levelLoadingTimeOut: 60000, fragLoadingTimeOut: 60000
           });
@@ -195,6 +201,10 @@
             else if (d.type === Hls.ErrorTypes.MEDIA_ERROR && mediaRetries++ < 1) hls?.recoverMediaError();
             else failover();
           });
+          startAt = 0;
+          hls.on(Hls.Events.AUDIO_TRACKS_UPDATED, syncHlsTracks);
+          hls.on(Hls.Events.SUBTITLE_TRACKS_UPDATED, syncHlsTracks);
+          hls.on(Hls.Events.MANIFEST_PARSED, syncHlsTracks);
           hls.loadSource(src);
           hls.attachMedia(video);
           video.play().catch(() => {});
@@ -288,6 +298,56 @@
     const h = Math.floor(x / 3600), m = Math.floor((x % 3600) / 60), sec = Math.floor(x % 60);
     return (h ? h + ':' + String(m).padStart(2, '0') : String(m)) + ':' + String(sec).padStart(2, '0');
   }
+  /* ---- Ses ve altyazı seçimi ---- */
+  let menuOpen = $state(false);
+  let hlsAudio = $state<Track[]>([]), hlsSubs = $state<Track[]>([]);
+  let hlsAudioSel = $state(0), hlsSubSel = $state(-1);
+  // svelte-ignore state_referenced_locally
+  let jfAudioSel = $state<number | undefined>(res?.audioSel);
+  let subSel = $state(-1);                      // Jellyfin altyazısı: akış indeksi, -1 = kapalı
+  let trackEl: HTMLTrackElement | null = null;
+  const audioList = $derived<Track[]>(res?.audio?.length ? res.audio : hlsAudio);
+  const subList = $derived<Track[]>(res?.subs?.length ? res.subs : hlsSubs);
+  const audioActive = $derived(res?.audio?.length ? jfAudioSel : hlsAudioSel);
+  const subActive = $derived(res?.subs?.length ? subSel : hlsSubSel);
+  const hasMenu = $derived(audioList.length > 1 || subList.length > 0);
+  function syncHlsTracks() {
+    if (!hls) return;
+    hlsAudio = hls.audioTracks.map((x, i) => ({ id: i, label: x.name || x.lang || `#${i + 1}` }));
+    hlsSubs = hls.subtitleTracks.map((x, i) => ({ id: i, label: x.name || x.lang || `#${i + 1}` }));
+    hlsAudioSel = hls.audioTrack;
+    hlsSubSel = hls.subtitleTrack;
+  }
+  async function pickAudio(id: number) {
+    menuOpen = false;
+    if (res?.audio?.length && res.reselect) {
+      if (id === jfAudioSel || !video) return;
+      try {
+        buffering = true;
+        const r = await res.reselect(id);
+        jfAudioSel = id; curUrl = r.url;
+        startAt = video.currentTime || 0;
+        void start(mode);
+      } catch { buffering = false; }
+    } else if (hls) { hls.audioTrack = id; hlsAudioSel = id; }
+  }
+  async function pickSub(id: number) {
+    menuOpen = false;
+    if (res?.subs?.length && res.subUrl) {
+      subSel = id;
+      trackEl?.remove(); trackEl = null;
+      if (id < 0 || !video) return;
+      const b = await proxyBase();
+      const el = document.createElement('track');
+      el.kind = 'subtitles'; el.label = 'sub'; el.default = true;
+      el.src = viaProxy(b, res.subUrl(id));
+      video.appendChild(el);
+      el.track.mode = 'showing';
+      trackEl = el;
+    } else if (hls) {
+      hls.subtitleTrack = id; hls.subtitleDisplay = id >= 0; hlsSubSel = id;
+    }
+  }
   function togglePlay() { if (!video) return; if (video.paused) void video.play().catch(() => {}); else video.pause(); }
   $effect(() => {
     const v = video; if (!v) return;
@@ -347,6 +407,28 @@
         {/if}
         <button class="cb" onclick={() => { if (video) video.muted = !video.muted; }}>{muted || vol === 0 ? '🔇' : '🔊'}</button>
         <span class="volw"><Slider label="volume" value={muted ? 0 : vol} onchange={(f) => { if (video) { video.muted = f === 0; video.volume = f; } }} /></span><span class="tm pct">{Math.round((muted ? 0 : vol) * 100)}%</span>
+        {#if hasMenu}
+          <span class="menuw">
+            <button class="cb" onclick={() => (menuOpen = !menuOpen)} title={t('Ses ve altyazı', 'Audio & subtitles')}>💬</button>
+            {#if menuOpen}
+              <div class="menu glass" role="menu" tabindex="-1" onclick={(e) => e.stopPropagation()} onkeydown={(e) => e.stopPropagation()}>
+                {#if audioList.length > 1}
+                  <div class="mh">{t('Ses', 'Audio')}</div>
+                  {#each audioList as a (a.id)}
+                    <button class="mi" class:on={audioActive === a.id} onclick={() => pickAudio(a.id)}>{a.label}</button>
+                  {/each}
+                {/if}
+                {#if subList.length}
+                  <div class="mh">{t('Altyazı', 'Subtitles')}</div>
+                  <button class="mi" class:on={subActive === -1} onclick={() => pickSub(-1)}>{t('Kapalı', 'Off')}</button>
+                  {#each subList as sbt (sbt.id)}
+                    <button class="mi" class:on={subActive === sbt.id} onclick={() => pickSub(sbt.id)}>{sbt.label}</button>
+                  {/each}
+                {/if}
+              </div>
+            {/if}
+          </span>
+        {/if}
         <button class="cb" onclick={toggleFs}>⛶</button>
       </div>
     </div>
@@ -371,6 +453,13 @@
   .sp { flex: 1; }
   .cur { position: fixed; left: 0; top: 0; pointer-events: none; z-index: 2147483647; will-change: transform; }
   .cur.off { opacity: 0; }
+  .menuw { position: relative; flex: none; }
+  .menu { position: absolute; right: 0; bottom: 40px; min-width: 220px; max-width: 340px; max-height: 50vh; overflow-y: auto; padding: 8px; border-radius: 14px; display: flex; flex-direction: column; gap: 2px; background: rgba(20,22,28,.94); }
+  .mh { font-size: 11px; font-weight: 700; opacity: .65; padding: 6px 10px 2px; text-transform: uppercase; letter-spacing: .04em; }
+  .mi { color: #fff; text-align: left; padding: 7px 10px; border-radius: 8px; font-size: 13px; }
+  .mi:hover { background: rgba(255,255,255,.14); }
+  .mi.on { background: rgba(255,255,255,.24); font-weight: 700; }
+  :global(video::cue) { font-size: 1.15em; background: rgba(0,0,0,.65); }
   .pct { width: 38px; text-align: right; }
   .volw { width: 110px; flex: none; display: flex; }
   .stage.fs { max-height: none; aspect-ratio: auto; border-radius: 0; width: 100vw; height: 100vh; }

@@ -1,6 +1,10 @@
 // Android uygulamasındaki 15 dil + masaüstüne özgü metinler. İngilizce metin -> çeviri.
 export const TRANSLATIONS: Record<string, Record<string, string>> = {
  "zh": {
+  "Audio": "音频",
+  "Audio & subtitles": "音频和字幕",
+  "Subtitles": "字幕",
+  "Off": "关闭",
   "Retry": "重试",
   "Accounts": "账户",
   "Remove this account": "删除此账户",
@@ -96,6 +100,10 @@ export const TRANSLATIONS: Record<string, Record<string, string>> = {
   "Delete file": "删除文件"
  },
  "hi": {
+  "Audio": "ऑडियो",
+  "Audio & subtitles": "ऑडियो और उपशीर्षक",
+  "Subtitles": "उपशीर्षक",
+  "Off": "बंद",
   "Retry": "फिर कोशिश करें",
   "Accounts": "खाते",
   "Remove this account": "यह खाता हटाएँ",
@@ -191,6 +199,10 @@ export const TRANSLATIONS: Record<string, Record<string, string>> = {
   "Delete file": "फ़ाइल हटाएँ"
  },
  "es": {
+  "Audio": "Audio",
+  "Audio & subtitles": "Audio y subtítulos",
+  "Subtitles": "Subtítulos",
+  "Off": "Desactivado",
   "Retry": "Reintentar",
   "Accounts": "Cuentas",
   "Remove this account": "Eliminar esta cuenta",
@@ -286,6 +298,10 @@ export const TRANSLATIONS: Record<string, Record<string, string>> = {
   "Delete file": "Eliminar archivo"
  },
  "fr": {
+  "Audio": "Audio",
+  "Audio & subtitles": "Audio et sous-titres",
+  "Subtitles": "Sous-titres",
+  "Off": "Désactivé",
   "Retry": "Réessayer",
   "Accounts": "Comptes",
   "Remove this account": "Supprimer ce compte",
@@ -381,6 +397,10 @@ export const TRANSLATIONS: Record<string, Record<string, string>> = {
   "Delete file": "Supprimer le fichier"
  },
  "ar": {
+  "Audio": "الصوت",
+  "Audio & subtitles": "الصوت والترجمة",
+  "Subtitles": "الترجمة",
+  "Off": "إيقاف",
   "Retry": "إعادة المحاولة",
   "Accounts": "الحسابات",
   "Remove this account": "حذف هذا الحساب",
@@ -476,6 +496,10 @@ export const TRANSLATIONS: Record<string, Record<string, string>> = {
   "Delete file": "حذف الملف"
  },
  "bn": {
+  "Audio": "অডিও",
+  "Audio & subtitles": "অডিও ও সাবটাইটেল",
+  "Subtitles": "সাবটাইটেল",
+  "Off": "বন্ধ",
   "Retry": "আবার চেষ্টা করুন",
   "Accounts": "অ্যাকাউন্টসমূহ",
   "Remove this account": "এই অ্যাকাউন্ট মুছুন",
@@ -571,6 +595,10 @@ export const TRANSLATIONS: Record<string, Record<string, string>> = {
   "Delete file": "ফাইল মুছুন"
  },
  "pt": {
+  "Audio": "Áudio",
+  "Audio & subtitles": "Áudio e legendas",
+  "Subtitles": "Legendas",
+  "Off": "Desativado",
   "Retry": "Tentar novamente",
   "Accounts": "Contas",
   "Remove this account": "Remover esta conta",
@@ -666,6 +694,10 @@ export const TRANSLATIONS: Record<string, Record<string, string>> = {
   "Delete file": "Excluir arquivo"
  },
  "ru": {
+  "Audio": "Звук",
+  "Audio & subtitles": "Звук и субтитры",
+  "Subtitles": "Субтитры",
+  "Off": "Выкл.",
   "Retry": "Повторить",
   "Accounts": "Аккаунты",
   "Remove this account": "Удалить эту учётную запись",
@@ -761,6 +793,10 @@ export const TRANSLATIONS: Record<string, Record<string, string>> = {
   "Delete file": "Удалить файл"
  },
  "ur": {
+  "Audio": "آڈیو",
+  "Audio & subtitles": "آڈیو اور سب ٹائٹلز",
+  "Subtitles": "سب ٹائٹلز",
+  "Off": "بند",
   "Retry": "دوبارہ کوشش کریں",
   "Accounts": "اکاؤنٹس",
   "Remove this account": "یہ اکاؤنٹ حذف کریں",
@@ -856,6 +892,10 @@ export const TRANSLATIONS: Record<string, Record<string, string>> = {
   "Delete file": "فائل حذف کریں"
  },
  "id": {
+  "Audio": "Audio",
+  "Audio & subtitles": "Audio & subtitel",
+  "Subtitles": "Subjudul",
+  "Off": "Mati",
   "Retry": "Coba lagi",
   "Accounts": "Akun",
   "Remove this account": "Hapus akun ini",
@@ -951,6 +991,10 @@ export const TRANSLATIONS: Record<string, Record<string, string>> = {
   "Delete file": "Hapus file"
  },
  "de": {
+  "Audio": "Ton",
+  "Audio & subtitles": "Ton & Untertitel",
+  "Subtitles": "Untertitel",
+  "Off": "Aus",
   "Retry": "Erneut versuchen",
   "Accounts": "Konten",
   "Remove this account": "Dieses Konto entfernen",
@@ -1046,6 +1090,10 @@ export const TRANSLATIONS: Record<string, Record<string, string>> = {
   "Delete file": "Datei löschen"
  },
  "ja": {
+  "Audio": "音声",
+  "Audio & subtitles": "音声と字幕",
+  "Subtitles": "字幕",
+  "Off": "オフ",
   "Retry": "再試行",
   "Accounts": "アカウント",
   "Remove this account": "このアカウントを削除",
@@ -1141,6 +1189,10 @@ export const TRANSLATIONS: Record<string, Record<string, string>> = {
   "Delete file": "ファイルを削除"
  },
  "ko": {
+  "Audio": "오디오",
+  "Audio & subtitles": "오디오 및 자막",
+  "Subtitles": "자막",
+  "Off": "끄기",
   "Retry": "다시 시도",
   "Accounts": "계정",
   "Remove this account": "이 계정 삭제",
@@ -1236,6 +1288,10 @@ export const TRANSLATIONS: Record<string, Record<string, string>> = {
   "Delete file": "파일 삭제"
  },
  "it": {
+  "Audio": "Audio",
+  "Audio & subtitles": "Audio e sottotitoli",
+  "Subtitles": "Sottotitoli",
+  "Off": "Disattivato",
   "Retry": "Riprova",
   "Accounts": "Account",
   "Remove this account": "Rimuovi questo account",
@@ -1331,6 +1387,10 @@ export const TRANSLATIONS: Record<string, Record<string, string>> = {
   "Delete file": "Elimina file"
  },
  "vi": {
+  "Audio": "Âm thanh",
+  "Audio & subtitles": "Âm thanh & phụ đề",
+  "Subtitles": "Phụ đề",
+  "Off": "Tắt",
   "Retry": "Thử lại",
   "Accounts": "Tài khoản",
   "Remove this account": "Xóa tài khoản này",

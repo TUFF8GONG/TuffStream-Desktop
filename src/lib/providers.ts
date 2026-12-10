@@ -1,7 +1,14 @@
 import { call, deviceId, episodeUrl, httpJson, jfHeaders, liveUrl, movieUrl, origin, t, type Account, type Kind } from './api';
 
 /** Oynatma kaynağı: düz adres ya da (Jellyfin gibi) önce sunucudan hazırlanan adres + kapatılınca çağrılacak temizlik. */
-export type Resolved = { url: string; stop?: () => Promise<void> | void };
+export type Track = { id: number; label: string };
+export type Resolved = {
+  url: string; stop?: () => Promise<void> | void;
+  /** Jellyfin: ses ve altyazı akışları; ses değişince yeni oynatma adresi alınır, altyazı .vtt olarak gelir. */
+  audio?: Track[]; audioSel?: number; subs?: Track[];
+  subUrl?: (index: number) => string;
+  reselect?: (audio: number) => Promise<Resolved>;
+};
 export type Source = string | (() => Promise<Resolved>);
 export type Item = { id: string; name: string; image?: string; cats: string[]; added: number; imdb?: string; raw: any };
 export type Cat = { id: string; name: string };
@@ -126,30 +133,56 @@ function jellyfin(acc: Account): Provider {
   /** Özgün dosyayı indirir (sunucuda indirme izni gerekir). */
   const downloadUrl = (id: string) => `${o}/Items/${id}/Download?api_key=${encodeURIComponent(token)}`;
 
+  /** PlaybackInfo alır; seçilen ses akışına (varsa) göre dönüştürme adresi üretir. */
+  async function fetchInfo(id: string, audio?: number) {
+    const q: Record<string, string> = {
+      UserId: acc.userId ?? '', StartTimeTicks: '0', IsPlayback: 'true', AutoOpenLiveStream: 'true',
+      MaxStreamingBitrate: '120000000'
+    };
+    if (audio != null) q.AudioStreamIndex = String(audio);
+    const info = await httpJson('POST', `${o}/Items/${id}/PlaybackInfo?${new URLSearchParams(q)}`, jfHeaders(token), { DeviceProfile: profile });
+    const ms = info?.MediaSources?.[0];
+    if (!ms) throw new Error('no media source');
+    const msId = String(ms.Id ?? id);
+    const ps = String(info?.PlaySessionId ?? crypto.randomUUID().replace(/-/g, ''));
+    let url: string;
+    const rel: string | undefined = ms.TranscodingUrl;
+    if (rel) {
+      url = /^https?:/i.test(rel) ? rel : o + (rel.startsWith('/') ? '' : '/') + rel;
+      if (!/api_key=/i.test(url)) url += (url.includes('?') ? '&' : '?') + 'api_key=' + encodeURIComponent(token);
+    } else {
+      url = `${o}/Videos/${id}/stream?static=true&MediaSourceId=${msId}&api_key=${encodeURIComponent(token)}`;
+    }
+    return { ms, msId, ps, url };
+  }
+
   const resolve = (id: string): Source => async () => {
     try {
-      const info = await httpJson(
-        'POST',
-        `${o}/Items/${id}/PlaybackInfo?${new URLSearchParams({
-          UserId: acc.userId ?? '', StartTimeTicks: '0', IsPlayback: 'true', AutoOpenLiveStream: 'true',
-          MaxStreamingBitrate: '120000000'
-        })}`,
-        jfHeaders(token),
-        { DeviceProfile: profile }
-      );
-      const ms = info?.MediaSources?.[0];
-      if (!ms) throw new Error('no media source');
-      const msId = String(ms.Id ?? id);
-      const ps = String(info?.PlaySessionId ?? crypto.randomUUID().replace(/-/g, ''));
-      let url: string;
-      const rel: string | undefined = ms.TranscodingUrl;
-      if (rel) {
-        url = /^https?:/i.test(rel) ? rel : o + (rel.startsWith('/') ? '' : '/') + rel;
-        if (!/api_key=/i.test(url)) url += (url.includes('?') ? '&' : '?') + 'api_key=' + encodeURIComponent(token);
-      } else {
-        url = `${o}/Videos/${id}/stream?static=true&MediaSourceId=${msId}&api_key=${encodeURIComponent(token)}`;
-      }
-      return { url, stop: () => stopPlayback(id, msId, ps) };
+      let cur = await fetchInfo(id);
+      const streams: any[] = cur.ms.MediaStreams ?? [];
+      const audio: Track[] = streams.filter((x) => x.Type === 'Audio')
+        .map((x) => ({ id: Number(x.Index), label: String(x.DisplayTitle || x.Language || `#${x.Index}`) }));
+      const subStreams = streams.filter((x) => x.Type === 'Subtitle' && (x.DeliveryUrl || x.IsTextSubtitleStream));
+      const subs: Track[] = subStreams.map((x) => ({ id: Number(x.Index), label: String(x.DisplayTitle || x.Language || `#${x.Index}`) }));
+      const subUrl = (idx: number) => {
+        const x = subStreams.find((z) => Number(z.Index) === idx);
+        let u: string = x?.DeliveryUrl ? (/^https?:/i.test(x.DeliveryUrl) ? x.DeliveryUrl : o + (x.DeliveryUrl.startsWith('/') ? '' : '/') + x.DeliveryUrl)
+          : `${o}/Videos/${id}/${cur.msId}/Subtitles/${idx}/0/Stream.vtt`;
+        if (!/api_key=/i.test(u)) u += (u.includes('?') ? '&' : '?') + 'api_key=' + encodeURIComponent(token);
+        return u;
+      };
+      const make = (audioSel: number | undefined): Resolved => ({
+        url: cur.url, stop: () => stopPlayback(id, cur.msId, cur.ps),
+        audio, audioSel, subs, subUrl,
+        reselect: async (a: number) => {
+          const old = cur;
+          const next = await fetchInfo(id, a);
+          cur = next;
+          void stopPlayback(id, old.msId, old.ps);
+          return make(a);
+        }
+      });
+      return make(cur.ms.DefaultAudioStreamIndex != null ? Number(cur.ms.DefaultAudioStreamIndex) : audio[0]?.id);
     } catch {
       return { url: hlsFallback(id) };
     }
